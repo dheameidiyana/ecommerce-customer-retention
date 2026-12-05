@@ -1,0 +1,146 @@
+table fact_orders
+	lineageTag: 1f4c01cc-2c9f-4a57-94b7-577173d26a00
+
+	measure 'Total Revenue' = SUM(fact_orders[revenue])
+		formatString: #,##0
+		lineageTag: 89ae76ee-3757-4be7-aea5-2f68c25924e1
+
+	measure 'Total Orders' = DISTINCTCOUNT(fact_orders[order_id])
+		formatString: #,##0
+		lineageTag: 7282529f-0640-4b5f-b247-b4a313cc7dac
+
+	measure 'Total Customers' = DISTINCTCOUNT(fact_orders[customer_id])
+		formatString: #,##0
+		lineageTag: 7635e58e-f962-4b8e-ab7d-f8f7fd7845b0
+
+	measure 'Avg Order Value' = DIVIDE([Total Revenue], [Total Orders])
+		formatString: #,##0
+		lineageTag: 61829d45-420e-4455-a25e-3eeb0762e222
+
+	measure 'Total Quantity' = SUM(fact_orders[quantity])
+		formatString: #,##0
+		lineageTag: 8beceeb7-09f6-4e65-b566-4d2bf171afdb
+
+	measure 'Churned Customers' = CALCULATE(COUNTROWS(dim_customer), dim_customer[churn] = 1)
+		formatString: #,##0
+		lineageTag: c942dc92-d863-4a1b-9c2f-e1419a4e3ddd
+
+	measure 'Active Customers' = CALCULATE(COUNTROWS(dim_customer), dim_customer[churn] = 0)
+		formatString: #,##0
+		lineageTag: e633e65a-639c-4101-9a24-0e73e2d2d01b
+
+	measure 'Churn Rate' = DIVIDE([Churned Customers], COUNTROWS(dim_customer))
+		formatString: 0.0%
+		lineageTag: 0326684f-5157-443a-b5e1-ff20baeed539
+
+	measure 'Repeat Customers' = CALCULATE(COUNTROWS(dim_customer), dim_customer[frequency] > 1)
+		formatString: #,##0
+		lineageTag: 8af3927c-fae0-449a-8154-e920adc9fcac
+
+	measure 'Repeat Rate' = DIVIDE([Repeat Customers], COUNTROWS(dim_customer))
+		formatString: 0.0%
+		lineageTag: afe61f57-dc68-44d0-ac07-13ab5de35a94
+
+	measure 'Avg Historical CLV' = AVERAGE(dim_customer[monetary])
+		formatString: #,##0
+		lineageTag: 00755105-f0da-45a4-aa33-8852dc71ea7e
+
+	measure 'Avg Predicted CLV' = AVERAGE(dim_customer[clv_predicted])
+		formatString: #,##0
+		lineageTag: c24e6eb1-e0ee-43fc-b52e-ee096f91d136
+
+	measure 'Avg Recency Days' = AVERAGE(dim_customer[recency_days])
+		formatString: #,##0
+		lineageTag: d657ae70-03ef-42e9-94e7-551d17981587
+
+	column order_id
+		dataType: string
+		lineageTag: 00e8fc96-d8b1-4cce-9877-437f548aba97
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column customer_id
+		dataType: string
+		lineageTag: 4ab7dcda-733f-4059-89db-1aa93c957e63
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column product_id
+		dataType: string
+		lineageTag: 66142ccf-d8a8-4c0d-8682-1118a963256f
+		summarizeBy: none
+		sourceColumn: product_id
+
+	column order_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 1aee615f-9fa6-4196-90f4-152e9a84a18f
+		summarizeBy: none
+		sourceColumn: order_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column quantity
+		dataType: int64
+		lineageTag: bb6e06b9-19a0-4c92-b29f-185816c57b13
+		summarizeBy: sum
+		sourceColumn: quantity
+
+	column unit_price
+		dataType: double
+		lineageTag: 766d0673-584f-4eea-922c-d62bd1ba8d54
+		summarizeBy: sum
+		sourceColumn: unit_price
+
+	column revenue
+		dataType: double
+		lineageTag: fc280f75-25b9-4c33-8f48-ffe4dbae1a63
+		summarizeBy: sum
+		sourceColumn: revenue
+
+	column order_status
+		dataType: string
+		lineageTag: 656f970b-9da9-472f-a9dd-c9e50d8b6869
+		summarizeBy: none
+		sourceColumn: order_status
+
+	column payment_method
+		dataType: string
+		lineageTag: ae0b5401-86bc-4db4-844f-00077b3a2a60
+		summarizeBy: none
+		sourceColumn: payment_method
+
+	column review_rating
+		dataType: int64
+		lineageTag: 8de903f5-38ed-482e-b4ec-1b000a2a940c
+		summarizeBy: none
+		sourceColumn: review_rating
+
+	column order_year
+		dataType: int64
+		lineageTag: 1ea19bb7-f252-4e28-9815-76bed4e7d81d
+		summarizeBy: none
+		sourceColumn: order_year
+
+	column order_month
+		dataType: int64
+		lineageTag: 90aeb9ab-6225-4396-99fd-0415c95f611e
+		summarizeBy: none
+		sourceColumn: order_month
+
+	column order_day_of_week
+		dataType: string
+		lineageTag: a26a3fd3-b288-4f15-acdb-223517855a01
+		summarizeBy: none
+		sourceColumn: order_day_of_week
+
+	partition fact_orders = m
+		mode: import
+		source =
+				let
+					Source = Csv.Document(File.Contents(CsvFolder & "\fact_orders.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+					#"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+					#"Changed Type" = Table.TransformColumnTypes(#"Promoted Headers",{{"order_id", type text}, {"customer_id", type text}, {"product_id", type text}, {"order_date", type date}, {"quantity", Int64.Type}, {"unit_price", type number}, {"revenue", type number}, {"order_status", type text}, {"payment_method", type text}, {"review_rating", Int64.Type}, {"order_year", Int64.Type}, {"order_month", Int64.Type}, {"order_day_of_week", type text}})
+				in
+					#"Changed Type"
+

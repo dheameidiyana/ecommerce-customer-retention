@@ -1,0 +1,12 @@
+relationship 9111c3ef-f597-4b78-af73-2aaa41f548c2
+	fromColumn: fact_orders.customer_id
+	toColumn: dim_customer.customer_id
+
+relationship e6789067-d961-4da5-986a-4ff2f20c6a73
+	fromColumn: fact_orders.product_id
+	toColumn: dim_product.product_id
+
+relationship 1cff5aa9-1625-4e31-b44a-d37a84021c89
+	fromColumn: fact_orders.order_date
+	toColumn: dim_date.date
+

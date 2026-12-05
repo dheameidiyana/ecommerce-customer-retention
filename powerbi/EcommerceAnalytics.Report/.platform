@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "EcommerceAnalytics"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "feea3b50-5df3-4968-b1cd-603819265f13"
+  }
+}

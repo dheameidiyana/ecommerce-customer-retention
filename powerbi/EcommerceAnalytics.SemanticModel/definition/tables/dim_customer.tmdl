@@ -1,0 +1,151 @@
+table dim_customer
+	lineageTag: 3ce80f3b-06df-45e6-8e42-deaa49fcef81
+
+	column customer_id
+		dataType: string
+		lineageTag: 62393ceb-9d1b-492d-81ac-cb8da2258fae
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column gender
+		dataType: string
+		lineageTag: eebf8fb3-a6ef-4112-b64f-1ed6ed8ff5cc
+		summarizeBy: none
+		sourceColumn: gender
+
+	column age_group
+		dataType: string
+		lineageTag: ede41eb6-7314-4680-9d3c-d3a0a21b3900
+		summarizeBy: none
+		sourceColumn: age_group
+
+	column country
+		dataType: string
+		lineageTag: ed4d9a2e-dde0-4b79-aa6d-8f7ce9aa6599
+		summarizeBy: none
+		sourceColumn: country
+
+	column first_order_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: fccd1e09-f8f9-4e47-9b51-877c0e1fb31a
+		summarizeBy: none
+		sourceColumn: first_order_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column last_order_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 3c33e570-8b2b-4c94-bf45-2bab8ee94694
+		summarizeBy: none
+		sourceColumn: last_order_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column recency_days
+		dataType: int64
+		lineageTag: 4fb74f54-1e5c-47e0-b4eb-61fd0ff24fb8
+		summarizeBy: none
+		sourceColumn: recency_days
+
+	column frequency
+		dataType: int64
+		lineageTag: d8685e4a-ba25-472d-ad70-2dc7dfc57ecc
+		summarizeBy: none
+		sourceColumn: frequency
+
+	column monetary
+		dataType: double
+		lineageTag: 81784c75-ee3e-4587-a439-2d3c8a51a16e
+		summarizeBy: none
+		sourceColumn: monetary
+
+	column avg_order_value
+		dataType: double
+		lineageTag: 6aeea069-9cbc-4667-a642-4e7a2f0ffe6c
+		summarizeBy: none
+		sourceColumn: avg_order_value
+
+	column total_quantity
+		dataType: int64
+		lineageTag: c8769f46-f667-4351-b3e2-4a65fce1469d
+		summarizeBy: none
+		sourceColumn: total_quantity
+
+	column tenure_days
+		dataType: int64
+		lineageTag: 924ddc3e-055f-4d36-9349-a0340c6a543a
+		summarizeBy: none
+		sourceColumn: tenure_days
+
+	column r_score
+		dataType: int64
+		lineageTag: ccbcc0f7-5c9e-49f0-ae38-d87cb000bba8
+		summarizeBy: none
+		sourceColumn: r_score
+
+	column f_score
+		dataType: int64
+		lineageTag: 51025609-7073-4f12-800a-7d214c382f53
+		summarizeBy: none
+		sourceColumn: f_score
+
+	column m_score
+		dataType: int64
+		lineageTag: f5e322f1-f59e-447b-b313-6721c8745252
+		summarizeBy: none
+		sourceColumn: m_score
+
+	column rfm_score
+		dataType: int64
+		lineageTag: 5cbc0478-e836-45a3-afbe-a3a3bae925f8
+		summarizeBy: none
+		sourceColumn: rfm_score
+
+	column rfm_segment
+		dataType: string
+		lineageTag: 04923168-c315-438f-8f53-06f54620278a
+		summarizeBy: none
+		sourceColumn: rfm_segment
+
+	column churn
+		dataType: int64
+		lineageTag: 8035f8f7-bd15-425b-abaa-5eafdaa8cb1e
+		summarizeBy: none
+		sourceColumn: churn
+
+	column churn_probability
+		dataType: double
+		lineageTag: f54d1663-2306-4d5e-9c75-5bffaec5af18
+		summarizeBy: none
+		sourceColumn: churn_probability
+
+	column clv_predicted
+		dataType: double
+		lineageTag: c392c200-b50c-4d61-8c99-b857f7c5e4b6
+		summarizeBy: none
+		sourceColumn: clv_predicted
+
+	column clv_segment
+		dataType: string
+		lineageTag: da64aaa8-e3ef-46b0-b43a-259b3c3f7e40
+		summarizeBy: none
+		sourceColumn: clv_segment
+
+	column dominant_category
+		dataType: string
+		lineageTag: 744c7d34-5236-4902-85c8-399b57bbef7d
+		summarizeBy: none
+		sourceColumn: dominant_category
+
+	partition dim_customer = m
+		mode: import
+		source =
+				let
+					Source = Csv.Document(File.Contents(CsvFolder & "\dim_customer.csv"),[Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+					#"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
+					#"Changed Type" = Table.TransformColumnTypes(#"Promoted Headers",{{"customer_id", type text}, {"gender", type text}, {"age_group", type text}, {"country", type text}, {"first_order_date", type date}, {"last_order_date", type date}, {"recency_days", Int64.Type}, {"frequency", Int64.Type}, {"monetary", type number}, {"avg_order_value", type number}, {"total_quantity", Int64.Type}, {"tenure_days", Int64.Type}, {"r_score", Int64.Type}, {"f_score", Int64.Type}, {"m_score", Int64.Type}, {"rfm_score", Int64.Type}, {"rfm_segment", type text}, {"churn", Int64.Type}, {"churn_probability", type number}, {"clv_predicted", type number}, {"clv_segment", type text}, {"dominant_category", type text}})
+				in
+					#"Changed Type"
+

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.6.0/schema.json",
+  "name": "v8",
+  "position": {
+    "x": 8,
+    "y": 675,
+    "z": 5000,
+    "height": 35,
+    "width": 1260,
+    "tabOrder": 5000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Catatan: dataset simulasi. Label churn = recency >180 hari; churn_probability dan clv_predicted hanya benchmark (model tidak lebih baik dari baseline). Gunakan monetary (CLV historis) sebagai acuan keputusan.",
+                    "textStyle": {
+                      "fontFamily": "Segoe UI",
+                      "fontSize": "8.5pt",
+                      "fontStyle": "italic",
+                      "color": "#4A4D7A"
+                    }
+                  }
+                ],
+                "horizontalTextAlignment": "left"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

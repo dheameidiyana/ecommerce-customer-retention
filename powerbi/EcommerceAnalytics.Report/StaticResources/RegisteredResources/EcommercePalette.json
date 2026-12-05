@@ -1,0 +1,99 @@
+{
+  "name": "EcommercePalette",
+  "dataColors": [
+    "#3159F5",
+    "#F45A00",
+    "#F7B936",
+    "#191B50",
+    "#6A7BFF",
+    "#FF9A5A",
+    "#FFD97A",
+    "#4A4D7A",
+    "#7FC8FF",
+    "#C7D2FE"
+  ],
+  "background": "#FFF9F3",
+  "foreground": "#191B50",
+  "tableAccent": "#3159F5",
+  "good": "#2E9E5B",
+  "neutral": "#F7B936",
+  "bad": "#F45A00",
+  "textClasses": {
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 16,
+      "color": "#191B50"
+    },
+    "header": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 12,
+      "color": "#191B50"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 10,
+      "color": "#191B50"
+    },
+    "callout": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 24,
+      "color": "#191B50"
+    }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "background": [
+          {
+            "show": true,
+            "color": {
+              "solid": {
+                "color": "#FFFFFF"
+              }
+            },
+            "transparency": 0
+          }
+        ],
+        "border": [
+          {
+            "show": true,
+            "color": {
+              "solid": {
+                "color": "#F7B936"
+              }
+            },
+            "radius": 8
+          }
+        ]
+      }
+    },
+    "page": {
+      "*": {
+        "background": [
+          {
+            "color": {
+              "solid": {
+                "color": "#FFF9F3"
+              }
+            },
+            "transparency": 0
+          }
+        ]
+      }
+    },
+    "cardVisual": {
+      "*": {
+        "labels": [
+          {
+            "color": {
+              "solid": {
+                "color": "#191B50"
+              }
+            },
+            "fontSize": 24
+          }
+        ]
+      }
+    }
+  }
+}

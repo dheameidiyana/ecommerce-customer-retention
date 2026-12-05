@@ -1,0 +1,69 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.6.0/schema.json",
+  "name": "v9",
+  "position": {
+    "x": 8,
+    "y": 645,
+    "z": 5000,
+    "height": 65,
+    "width": 1260,
+    "tabOrder": 5000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "TEMUAN & REKOMENDASI",
+                    "textStyle": {
+                      "fontFamily": "Segoe UI Semibold",
+                      "fontSize": "10pt",
+                      "fontWeight": "bold",
+                      "color": "#F45A00"
+                    }
+                  }
+                ],
+                "horizontalTextAlignment": "left"
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Champions (600 customer) menyumbang sekitar 34% revenue, sedangkan Hibernating (1.091 customer) adalah segmen terbesar namun sudah dorman. At Risk (321 customer) memiliki nilai historis tinggi (CLV 2.038) tetapi seluruhnya churn. ",
+                    "textStyle": {
+                      "fontFamily": "Segoe UI",
+                      "fontSize": "9pt",
+                      "color": "#191B50"
+                    }
+                  },
+                  {
+                    "value": "Rekomendasi: ",
+                    "textStyle": {
+                      "fontFamily": "Segoe UI Semibold",
+                      "fontSize": "9pt",
+                      "fontWeight": "bold",
+                      "color": "#3159F5"
+                    }
+                  },
+                  {
+                    "value": "retensi dan upsell untuk Champions/Loyal, win-back campaign untuk Hibernating/At Risk, serta onboarding terarah bagi New Customers.",
+                    "textStyle": {
+                      "fontFamily": "Segoe UI",
+                      "fontSize": "9pt",
+                      "color": "#191B50"
+                    }
+                  }
+                ],
+                "horizontalTextAlignment": "left"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

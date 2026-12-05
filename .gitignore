@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Secrets / env
+.env
+.streamlit/secrets.toml
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Power BI local cache
+**/.pbi/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

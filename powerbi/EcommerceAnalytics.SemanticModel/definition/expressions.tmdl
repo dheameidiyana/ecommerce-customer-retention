@@ -1,0 +1,5 @@
+expression CsvFolder = "D:\SEMESTER 5\Intelijen Bisnis\Project\Dashboard\data\processed" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: 19bd7de5-5f6f-4492-b19e-47cc970474d1
+
+	annotation PBI_ResultType = Text
+

@@ -1,0 +1,67 @@
+// =============================================================
+// DAX Measures — Ecommerce Analytics
+// Tempel measure berikut pada tabel "fact_orders" (Model view).
+// Jika nama measure sudah ada, lewati / sesuaikan.
+// =============================================================
+
+Total Revenue = SUM(fact_orders[revenue])
+-- format: #,##0
+
+Total Orders = DISTINCTCOUNT(fact_orders[order_id])
+-- format: #,##0
+
+Total Customers = DISTINCTCOUNT(fact_orders[customer_id])
+-- format: #,##0
+
+Avg Order Value = DIVIDE([Total Revenue], [Total Orders])
+-- format: #,##0
+
+Total Quantity = SUM(fact_orders[quantity])
+-- format: #,##0
+
+Churned Customers =
+CALCULATE(COUNTROWS(dim_customer), dim_customer[churn] = 1)
+-- format: #,##0
+
+Active Customers =
+CALCULATE(COUNTROWS(dim_customer), dim_customer[churn] = 0)
+-- format: #,##0
+
+Churn Rate = DIVIDE([Churned Customers], COUNTROWS(dim_customer))
+-- format: 0.0%
+
+Repeat Customers =
+CALCULATE(COUNTROWS(dim_customer), dim_customer[frequency] > 1)
+-- format: #,##0
+
+Repeat Rate = DIVIDE([Repeat Customers], COUNTROWS(dim_customer))
+-- format: 0.0%
+
+Avg Historical CLV = AVERAGE(dim_customer[monetary])
+-- format: #,##0
+
+Avg Predicted CLV = AVERAGE(dim_customer[clv_predicted])
+-- format: #,##0
+
+Avg Recency Days = AVERAGE(dim_customer[recency_days])
+-- format: #,##0
+
+// -------------------------------------------------------------
+// Opsional: proporsi revenue per segmen
+// -------------------------------------------------------------
+Revenue Share by Segment =
+DIVIDE(
+    [Total Revenue],
+    CALCULATE([Total Revenue], ALL(dim_customer[rfm_segment]))
+)
+-- format: 0.0%
+
+// -------------------------------------------------------------
+// Opsional: jumlah customer berisiko tinggi (probabilitas > 0.7)
+// -------------------------------------------------------------
+High Risk Customers =
+CALCULATE(
+    COUNTROWS(dim_customer),
+    dim_customer[churn_probability] >= 0.7
+)
+-- format: #,##0
