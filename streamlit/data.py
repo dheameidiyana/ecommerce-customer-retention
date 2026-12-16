@@ -53,6 +53,45 @@ def load_data():
     return orders, customers, products, dates
 
 
+@st.cache_data(show_spinner=False)
+def load_raw_orders() -> pd.DataFrame:
+    raw = pd.read_csv(
+        BASE_DIR / "ecommerce_dataset_10000.csv",
+        usecols=[
+            "order_id",
+            "order_date",
+            "country",
+            "category",
+            "order_status",
+            "payment_method",
+            "quantity",
+            "unit_price",
+        ],
+        parse_dates=["order_date"],
+    )
+    raw["revenue"] = raw["quantity"] * raw["unit_price"]
+    raw["is_lost_order"] = raw["order_status"].isin(["Cancelled", "Returned"])
+    return raw
+
+
+def filter_raw_orders(raw: pd.DataFrame, date_range, countries, categories) -> pd.DataFrame:
+    filtered = raw.copy()
+    if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+        start, end = date_range
+        filtered = filtered[
+            (filtered["order_date"] >= pd.Timestamp(start))
+            & (filtered["order_date"] <= pd.Timestamp(end))
+        ]
+    elif date_range is not None:
+        filtered = filtered[filtered["order_date"].dt.date == date_range]
+
+    if countries:
+        filtered = filtered[filtered["country"].isin(countries)]
+    if categories:
+        filtered = filtered[filtered["category"].isin(categories)]
+    return filtered
+
+
 def customer_frame(orders: pd.DataFrame) -> pd.DataFrame:
     columns = [column for column in CUSTOMER_COLUMNS if column in orders.columns]
     return orders.drop_duplicates("customer_id")[columns].copy()

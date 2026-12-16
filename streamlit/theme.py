@@ -724,6 +724,48 @@ div[data-baseweb="input"] { border-radius: 10px; border-color: var(--line); }
   line-height: 1.45;
 }
 
+/* --------------------------- Insight Box ----------------------------- */
+.insight-box {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--forest);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-top: 14px;
+}
+.insight-title {
+  font-family: 'Sora', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--forest);
+  margin: 0 0 10px;
+  letter-spacing: -0.01em;
+}
+.insight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.insight-col h4 {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.insight-col ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--ink);
+  line-height: 1.5;
+}
+.insight-col li { margin-bottom: 4px; }
+@media (max-width: 900px) {
+  .insight-grid { grid-template-columns: 1fr; gap: 10px; }
+}
+
 h1, h2, h3, h4 { color: var(--forest); }
 
 /* ---------------------------- Scrollbar ----------------------------- */
@@ -889,16 +931,17 @@ def chart_card(
         )
 
 
-def dark_footer(title: str, note: str, avatars: list[dict], action: str) -> str:
+def dark_footer(title: str, note: str, avatars: list[dict], action: str | None = None) -> str:
     circles = ""
     for avatar in avatars:
         color = html.escape(str(avatar.get("color", CHART1)))
         label = html.escape(str(avatar.get("label", "")))
         circles += f'<span class="mini-avatar" style="background:{color};">{label}</span>'
+    pill_html = f'<span class="dark-pill">{html.escape(action)}</span>' if action else ""
     return (
         f'<div class="dark-foot"><div class="mini-avatars">{circles}</div>'
         f'<div class="dark-foot-text"><b>{html.escape(title)}</b><small>{html.escape(note)}</small></div>'
-        f'<span class="dark-pill">{html.escape(action)}</span></div>'
+        f"{pill_html}</div>"
     )
 
 
@@ -943,9 +986,14 @@ def risk_card(
     value: str,
     badge: str,
     note: str,
-    action: str,
+    action: str | None = None,
     icon: str = "alert",
 ) -> None:
+    foot_html = (
+        f'<div class="risk-foot"><span>{html.escape(action)}</span></div>'
+        if action
+        else ""
+    )
     st.markdown(
         f"""
         <div class="risk-card">
@@ -954,8 +1002,7 @@ def risk_card(
           <div class="risk-value">{html.escape(str(value))}</div>
           <div class="risk-meta"><span class="risk-badge">{html.escape(badge)}</span>
             <span class="risk-note">{html.escape(note)}</span></div>
-          <div class="risk-foot"><span>{html.escape(action)}</span>
-            <span class="circle-dark">{svg_icon("arrow", 14)}</span></div>
+          {foot_html}
         </div>
         """,
         unsafe_allow_html=True,
@@ -966,9 +1013,14 @@ def lime_card(
     label: str,
     value: str,
     note: str,
-    action: str,
+    action: str | None = None,
     icon: str = "spark",
 ) -> None:
+    foot_html = (
+        f'<div class="lime-foot"><span>{html.escape(action)}</span></div>'
+        if action
+        else ""
+    )
     st.markdown(
         f"""
         <div class="lime-card">
@@ -976,8 +1028,7 @@ def lime_card(
             <span class="lime-label">{html.escape(label)}</span></div>
           <div class="lime-value">{html.escape(str(value))}</div>
           <div class="lime-note">{html.escape(note)}</div>
-          <div class="lime-foot"><span>{html.escape(action)}</span>
-            <span class="circle-dark">{svg_icon("arrow", 14)}</span></div>
+          {foot_html}
         </div>
         """,
         unsafe_allow_html=True,
@@ -1006,6 +1057,33 @@ def table_panel(
 
 def note(text: str) -> None:
     st.markdown(f'<div class="note">{html.escape(text)}</div>', unsafe_allow_html=True)
+
+
+def insight_box(
+    findings: list[str],
+    recommendations: list[str],
+    title: str = "Temuan Utama & Rekomendasi Tindakan",
+) -> None:
+    f_items = "".join(f"<li>{html.escape(item)}</li>" for item in findings)
+    r_items = "".join(f"<li>{html.escape(item)}</li>" for item in recommendations)
+    st.markdown(
+        f"""
+        <div class="insight-box">
+          <div class="insight-title">{html.escape(title)}</div>
+          <div class="insight-grid">
+            <div class="insight-col">
+              <h4>Temuan Utama (Insight)</h4>
+              <ul>{f_items}</ul>
+            </div>
+            <div class="insight-col">
+              <h4>Rekomendasi Keputusan</h4>
+              <ul>{r_items}</ul>
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------------------------

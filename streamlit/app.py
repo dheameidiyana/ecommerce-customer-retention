@@ -407,10 +407,102 @@ def hist_clv(customers: pd.DataFrame):
     return fig
 
 
+def churn_factors_chart(customers: pd.DataFrame):
+    if customers["churn"].nunique() < 2:
+        return blank_fig("Filter aktif hanya mencakup satu status churn.")
+
+    feature_labels = {
+        "recency_days": "Recency (hari)",
+        "frequency": "Frequency (order)",
+        "monetary": "CLV Historis ($)",
+        "avg_order_value": "Avg Order Value ($)",
+        "tenure_days": "Tenure (hari)",
+        "total_quantity": "Total Quantity",
+    }
+    rows = []
+    for col, label in feature_labels.items():
+        if col in customers.columns and customers[col].nunique() > 1:
+            corr = float(customers[col].corr(customers["churn"]))
+            if pd.notna(corr):
+                rows.append({"feature": label, "corr": corr, "abs_corr": abs(corr)})
+    if not rows:
+        return blank_fig("Data tidak cukup untuk menghitung korelasi.")
+
+    df_corr = pd.DataFrame(rows).sort_values("abs_corr", ascending=True)
+    colors = [T.WARNING if v >= 0 else T.SUCCESS for v in df_corr["corr"]]
+    fig = go.Figure(
+        go.Bar(
+            x=df_corr["corr"],
+            y=df_corr["feature"],
+            orientation="h",
+            marker_color=colors,
+            text=[f"{v:+.2f}" for v in df_corr["corr"]],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}<br>Korelasi vs Churn: %{x:+.3f}<extra></extra>",
+        )
+    )
+    fig.add_vline(x=0, line_color=T.LINE, line_width=1.2)
+    fig.update_layout(
+        xaxis_title="Korelasi Pearson terhadap Churn (+ = lebih rentan churn)",
+        yaxis_title="",
+        xaxis_range=[-1.05, 1.05],
+        showlegend=False,
+        bargap=0.35,
+    )
+    return fig
+
+
+def churn_comparison_rows(customers: pd.DataFrame) -> list[list[str]]:
+    churned = customers[customers["churn"] == 1]
+    active = customers[customers["churn"] == 0]
+
+    def fmt(frame: pd.DataFrame, fn):
+        return fn(frame) if len(frame) else "-"
+
+    return [
+        [
+            T.muted("Jumlah Pelanggan"),
+            T.strong(fmt(churned, lambda d: T.number(len(d)))),
+            T.strong(fmt(active, lambda d: T.number(len(d)))),
+        ],
+        [
+            T.muted("Rata-rata Recency"),
+            T.strong(fmt(churned, lambda d: f"{d['recency_days'].mean():,.0f} hari")),
+            T.strong(fmt(active, lambda d: f"{d['recency_days'].mean():,.0f} hari")),
+        ],
+        [
+            T.muted("Rata-rata CLV Historis"),
+            T.strong(fmt(churned, lambda d: T.money(d["monetary"].mean()))),
+            T.strong(fmt(active, lambda d: T.money(d["monetary"].mean()))),
+        ],
+        [
+            T.muted("Rata-rata Frequency"),
+            T.strong(fmt(churned, lambda d: f"{d['frequency'].mean():.2f} order")),
+            T.strong(fmt(active, lambda d: f"{d['frequency'].mean():.2f} order")),
+        ],
+        [
+            T.muted("Rata-rata AOV"),
+            T.strong(fmt(churned, lambda d: T.money(d["avg_order_value"].mean()))),
+            T.strong(fmt(active, lambda d: T.money(d["avg_order_value"].mean()))),
+        ],
+        [
+            T.muted("Rata-rata Tenure"),
+            T.strong(fmt(churned, lambda d: f"{d['tenure_days'].mean():,.0f} hari")),
+            T.strong(fmt(active, lambda d: f"{d['tenure_days'].mean():,.0f} hari")),
+        ],
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Page content
 # ---------------------------------------------------------------------------
-def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
+def render_overview(
+    orders: pd.DataFrame,
+    customers: pd.DataFrame,
+    m: dict,
+    raw_orders: pd.DataFrame,
+) -> None:
     monthly = (
         orders.groupby("year_month", as_index=False)["revenue"]
         .sum()
@@ -423,8 +515,11 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
         f"{len(priority)} pelanggan prioritas",
         "belanja tinggi & berisiko",
         avatars_from(priority),
-        "Lihat",
     )
+
+    raw_total = len(raw_orders)
+    lost_orders = int(raw_orders["is_lost_order"].sum()) if raw_total else 0
+    lost_rate = lost_orders / raw_total if raw_total else 0.0
 
     left, right = st.columns([1.55, 1])
     with left:
@@ -434,7 +529,7 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
             trend_dark(monthly),
             value=T.money(m["revenue"]),
             value_note="total revenue",
-            pill="12 bulan",
+            pill=f"{len(monthly)} bulan",
             footer=footer,
             height=280,
             key="ov_trend",
@@ -445,20 +540,19 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
             T.number(m["at_risk_count"]),
             f"{T.pct(m['at_risk_count'] / m['total'])} dari total",
             f"{T.number(m['churned'])} churn · {T.number(m['hibernating_count'])} hibernating",
-            "Butuh win-back",
+            "Prioritas win-back",
         )
         T.lime_card(
-            "Rekomendasi Siap Kirim",
-            "8",
-            "Aturan rekomendasi untuk tiap segmen dan status churn.",
-            "Buka rekomendasi",
+            "Rata-rata Order (AOV)",
+            T.money(m["aov"]),
+            f"{T.number(m['order_count'])} order valid · {T.pct(lost_rate)} order batal/retur ({T.number(lost_orders)} order).",
+            "Dari data transaksi aktif",
         )
 
-    T.section_header("Prioritas win-back", "Pelanggan bernilai tinggi yang perlu dihubungi.")
+    T.section_header("Prioritas win-back", "Pelanggan bernilai tinggi yang sudah churn dan perlu dihubungi.")
     rows = []
     for _, row in priority.iterrows():
-        prob = row["churn_probability"]
-        status = T.chip("Tinggi", "danger") if pd.notna(prob) and prob >= 0.7 else T.chip("Sedang", "warning")
+        status = T.chip("Churn", "danger") if row["churn"] == 1 else T.chip("Aktif", "success")
         rows.append(
             [
                 T.muted(str(row["customer_id"])),
@@ -466,21 +560,20 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
                 T.segment_chip(str(row["rfm_segment"])),
                 T.strong(f"{row['recency_days']:,.0f} hari"),
                 T.strong(T.money(row["monetary"])),
-                T.strong(f"{prob:.2f}" if pd.notna(prob) else "-"),
+                T.strong(T.number(row["frequency"])),
                 status,
             ]
         )
     T.table_panel(
         "Prioritas win-back",
-        "Top 8 pelanggan bernilai tinggi dengan risiko churn.",
-        ["Pelanggan", "Negara", "Segmen", "Recency", "CLV Historis", "Prob. Churn", "Status"],
+        "Top 8 pelanggan churn dengan CLV historis tertinggi.",
+        ["Pelanggan", "Negara", "Segmen", "Recency", "CLV Historis", "Frequency", "Status"],
         rows,
-        action="Lihat semua",
         max_height=360,
-        min_width=980,
+        min_width=920,
     )
 
-    T.section_header("Konteks bisnis", "Kategori dan pasar utama pada periode filter.")
+    T.section_header("Konteks bisnis", "Kategori, pasar, dan metode pembayaran pada periode filter.")
     category = (
         orders.groupby("category", as_index=False)["revenue"]
         .sum()
@@ -491,8 +584,14 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
         .sum()
         .sort_values("revenue", ascending=False)
     )
-    left, right = st.columns(2)
-    with left:
+    payment = (
+        orders.groupby("payment_method", as_index=False)["order_id"]
+        .nunique()
+        .rename(columns={"order_id": "orders"})
+        .sort_values("orders", ascending=False)
+    )
+    c1, c2, c3 = st.columns(3)
+    with c1:
         T.chart_card(
             "Revenue per Kategori",
             "Kategori produk dengan kontribusi terbesar.",
@@ -500,13 +599,54 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
             height=300,
             key="ov_category",
         )
-    with right:
+    with c2:
         T.chart_card(
             "Revenue per Negara",
             "Pasar dengan kontribusi pendapatan terbesar.",
             hbar_light(country, "revenue", "country", T.CHART2, "money", top_n=8),
             height=300,
             key="ov_country",
+        )
+    with c3:
+        T.chart_card(
+            "Metode Pembayaran",
+            "Jumlah order valid per metode pembayaran.",
+            hbar_light(payment, "orders", "payment_method", T.CHART3, "count", top_n=8),
+            height=300,
+            key="ov_payment",
+        )
+
+    T.section_header(
+        "Pembatalan, Retur & Demografi",
+        "Tingkat order batal/retur (data mentah) serta kontribusi revenue per kelompok usia.",
+    )
+    cancel_cat = (
+        raw_orders.groupby("category", as_index=False)["is_lost_order"]
+        .mean()
+        .rename(columns={"is_lost_order": "lost_rate"})
+        .sort_values("lost_rate", ascending=False)
+    )
+    age_rev = (
+        orders.groupby("age_group", as_index=False)["revenue"]
+        .sum()
+        .sort_values("revenue", ascending=False)
+    )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "Tingkat Batal & Retur per Kategori",
+            f"Total {T.number(lost_orders)} dari {T.number(raw_total)} order mentah ({T.pct(lost_rate)}) berstatus Cancelled/Returned.",
+            hbar_light(cancel_cat, "lost_rate", "category", T.WARNING, "pct", top_n=8),
+            height=290,
+            key="ov_cancel",
+        )
+    with right:
+        T.chart_card(
+            "Revenue per Kelompok Usia",
+            "Kontribusi pendapatan valid berdasarkan demografi usia.",
+            hbar_light(age_rev, "revenue", "age_group", T.CHART1, "money"),
+            height=290,
+            key="ov_age",
         )
 
     top_category = category.iloc[0] if not category.empty else None
@@ -515,13 +655,18 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
         if m["revenue"] and top_category is not None
         else 0.0
     )
-    T.note(
-        f"Revenue {T.money(m['revenue'])} berasal dari {T.number(m['order_count'])} order "
-        f"dan {T.number(m['total'])} pelanggan. Kategori "
-        f"{top_category['category'] if top_category is not None else '-'} mendominasi "
-        f"{T.pct(share)} revenue; Champions menyumbang {T.pct(m['champion_share'])} nilai. "
-        "Rekomendasi: pertahankan Champions, jalankan win-back untuk At Risk/Hibernating, "
-        "dan dorong pembelian kedua New Customers."
+    T.insight_box(
+        findings=[
+            f"Total revenue valid mencapai {T.money(m['revenue'])} dari {T.number(m['order_count'])} order dan {T.number(m['total'])} pelanggan (AOV {T.money(m['aov'])}).",
+            f"Kategori {top_category['category'] if top_category is not None else '-'} menyumbang {T.pct(share)} revenue; Champions menyumbang {T.pct(m['champion_share'])} nilai pelanggan.",
+            f"Tingkat order batal & retur pada data mentah sangat tinggi ({T.pct(lost_rate)}, atau {T.number(lost_orders)} order) dan churn rate mencapai {T.pct(m['churn_rate'])}.",
+        ],
+        recommendations=[
+            "Pertahankan pelanggan Champions melalui program loyalitas dan penawaran eksklusif.",
+            "Audit alur checkout, pengiriman, dan kualitas produk pada kategori dengan tingkat batal/retur tertinggi.",
+            "Jalankan kampanye win-back terarah untuk segmen At Risk & Hibernating dengan CLV historis tinggi.",
+        ],
+        title="Temuan Utama & Rekomendasi — Business Overview",
     )
 
 
@@ -536,8 +681,12 @@ def render_segmentation(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) 
         "Champions",
         f"{T.pct(m['champion_share'])} nilai pelanggan",
         avatars_from(champions),
-        "Lihat",
     )
+
+    seg_counts = customers["rfm_segment"].value_counts()
+    top_seg_name = str(seg_counts.index[0]) if len(seg_counts) else "-"
+    top_seg_count = int(seg_counts.iloc[0]) if len(seg_counts) else 0
+    top_seg_share = top_seg_count / m["total"] if m["total"] else 0.0
 
     left, right = st.columns([1.55, 1])
     with left:
@@ -547,7 +696,7 @@ def render_segmentation(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) 
             hbar_dark(segment_revenue, "revenue", "rfm_segment", T.LIME, "money"),
             value=T.money(m["revenue"]),
             value_note="total revenue",
-            pill="8 segmen",
+            pill=f"{len(segment_revenue)} segmen",
             footer=footer,
             height=300,
             key="seg_revenue",
@@ -558,13 +707,13 @@ def render_segmentation(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) 
             T.number(m["at_risk_count"]),
             f"{T.pct(m['at_risk_count'] / m['total'])} dari total",
             f"{T.money(m['at_risk_revenue'])} revenue historis",
-            "Butuh win-back",
+            "At Risk · butuh win-back",
         )
         T.lime_card(
-            "Aturan Strategi",
-            "8",
-            "Rekomendasi untuk setiap segmen dan status churn.",
-            "Buka strategi",
+            "Segmen Terbesar",
+            short_segment(top_seg_name),
+            f"{T.number(top_seg_count)} pelanggan ({T.pct(top_seg_share)} dari total filter).",
+            "Berdasarkan populasi aktif",
         )
 
     T.section_header(
@@ -617,18 +766,22 @@ def render_segmentation(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) 
         "Diurutkan berdasarkan kontribusi revenue.",
         ["Segmen", "Customers", "Revenue", "Avg Recency", "Avg CLV", "Churn", "Repeat", "Strategi"],
         rows,
-        action="Lihat strategi",
         max_height=460,
         min_width=1120,
     )
 
-    T.note(
-        f"Champions ({T.number(m['champions_count'])} customer) menyumbang "
-        f"{T.pct(m['champion_share'])} nilai pelanggan. Hibernating "
-        f"({T.number(m['hibernating_count'])} customer) adalah segmen besar yang sudah dorman, "
-        f"sedangkan At Risk ({T.number(m['at_risk_count'])} customer) memiliki nilai historis "
-        f"{T.money(m['at_risk_revenue'])} tetapi seluruhnya churn. Rekomendasi: retensi dan "
-        "upsell Champions/Loyal, win-back Hibernating/At Risk, dan onboarding terarah untuk New Customers."
+    T.insight_box(
+        findings=[
+            f"Champions ({T.number(m['champions_count'])} pelanggan) menyumbang {T.pct(m['champion_share'])} total nilai pelanggan meskipun porsi populasinya kecil.",
+            f"Segmen terbesar pada filter aktif adalah {top_seg_name} ({T.number(top_seg_count)} pelanggan / {T.pct(top_seg_share)}).",
+            f"Segmen At Risk ({T.number(m['at_risk_count'])} pelanggan) menyimpan nilai historis {T.money(m['at_risk_revenue'])} namun seluruhnya sudah masuk status churn.",
+        ],
+        recommendations=[
+            "Fokuskan program VIP, early access, dan referral untuk menjaga retensi Champions & Loyal Customers.",
+            "Prioritaskan insentif win-back (voucher/diskon personal) ke At Risk terlebih dahulu karena nilai belanjanya jauh lebih tinggi daripada Lost.",
+            "Bangun alur onboarding + promo pembelian kedua bagi New Customers & Potential Loyalist sebelum melewati 180 hari.",
+        ],
+        title="Temuan Utama & Rekomendasi — Segmentasi RFM",
     )
 
 
@@ -643,7 +796,6 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
         "At Risk",
         f"{T.money(m['at_risk_revenue'])} revenue historis",
         avatars_from(at_risk),
-        "Lihat",
     )
 
     left, right = st.columns([1.55, 1])
@@ -665,13 +817,13 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
             T.number(m["at_risk_count"]),
             f"{T.pct(m['at_risk_count'] / m['total'])} dari total",
             f"{T.money(m['revenue_at_risk'])} revenue at risk",
-            "Butuh win-back",
+            "Prioritas win-back",
         )
         T.lime_card(
-            "Rekomendasi Win-back",
-            "8",
-            "Prioritaskan At Risk & Hibernating dengan insentif kuat.",
-            "Buka rekomendasi",
+            "Rata-rata Recency",
+            f"{m['avg_recency']:,.0f} hari",
+            "Batas churn = 180 hari tanpa transaksi.",
+            "Semakin tinggi = makin lama tidak aktif",
         )
 
     country_churn = (
@@ -681,10 +833,16 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
         .rename(columns={"customer_id": "churned"})
         .sort_values("churned", ascending=False)
     )
+    age_churn = (
+        customers.groupby("age_group", as_index=False)["churn"]
+        .mean()
+        .rename(columns={"churn": "churn_rate"})
+        .sort_values("churn_rate", ascending=False)
+    )
 
     T.section_header(
         "Status & Sebaran Churn",
-        "Komposisi status, probabilitas model, dan wilayah dengan churn tertinggi.",
+        "Komposisi status, demografi usia, dan wilayah dengan churn tertinggi.",
     )
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -698,11 +856,11 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
         )
     with c2:
         T.chart_card(
-            "Probabilitas Churn",
-            "Distribusi skor model (benchmark).",
-            hist_churn(customers),
+            "Churn Rate per Kelompok Usia",
+            "Proporsi pelanggan churn di tiap segmen usia.",
+            hbar_light(age_churn, "churn_rate", "age_group", T.WARNING, "pct"),
             height=300,
-            key="ch_hist",
+            key="ch_age",
         )
     with c3:
         T.chart_card(
@@ -714,41 +872,96 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
         )
 
     T.section_header(
-        "Pelanggan Berisiko Tinggi",
-        "Diurutkan berdasarkan probabilitas churn dari model (benchmark).",
+        "Perbandingan Churn vs Active & Faktor Terkait",
+        "Perbandingan profil metrik pelanggan churn vs aktif serta korelasi fitur terhadap churn.",
     )
-    risk = customers.sort_values("churn_probability", ascending=False).head(25)
+    left, right = st.columns([1.05, 1.15])
+    with left:
+        T.table_panel(
+            "Perbandingan Pelanggan Churn vs Active",
+            "Ringkasan perilaku rata-rata kedua kelompok pada filter aktif.",
+            ["Metrik", "Churned (recency > 180h)", "Active (≤ 180h)"],
+            churn_comparison_rows(customers),
+            max_height=340,
+            min_width=420,
+        )
+    with right:
+        T.chart_card(
+            "Faktor yang Paling Terkait dengan Churn",
+            "Korelasi Pearson fitur perilaku terhadap status churn (recency dominan karena definisi label; fitur lain lemah karena data simulasi).",
+            churn_factors_chart(customers),
+            height=300,
+            key="ch_factors",
+        )
+
+    T.section_header(
+        "Pelanggan Churn Bernilai Tinggi",
+        "Diurutkan berdasarkan CLV historis tertinggi pada pelanggan churn (recency > 180 hari).",
+    )
+    risk = customers[customers["churn"] == 1].sort_values("monetary", ascending=False).head(25)
+    if risk.empty:
+        risk = customers.sort_values("monetary", ascending=False).head(25)
     rows = []
     for _, row in risk.iterrows():
-        prob = row["churn_probability"]
-        status = T.chip("Tinggi", "danger") if pd.notna(prob) and prob >= 0.7 else T.chip("Sedang", "warning")
+        status = T.chip("Churn", "danger") if row["churn"] == 1 else T.chip("Aktif", "success")
         rows.append(
             [
                 T.muted(str(row["customer_id"])),
                 html.escape(str(row["country"])),
                 T.segment_chip(str(row["rfm_segment"])),
                 T.strong(f"{row['recency_days']:,.0f} hari"),
-                T.strong(f"{prob:.2f}" if pd.notna(prob) else "-"),
                 T.strong(T.money(row["monetary"])),
+                T.strong(T.number(row["frequency"])),
                 status,
             ]
         )
     T.table_panel(
-        "Top 25 Pelanggan Berisiko",
-        "Prioritas win-back berdasarkan skor model.",
-        ["Pelanggan", "Negara", "Segmen", "Recency", "Prob. Churn", "CLV Historis", "Status"],
+        "Top 25 Prioritas Win-back",
+        "Pelanggan churn dengan kontribusi belanja historis terbesar.",
+        ["Pelanggan", "Negara", "Segmen", "Recency", "CLV Historis", "Frequency", "Status"],
         rows,
-        action="Lihat semua",
         max_height=420,
-        min_width=980,
+        min_width=920,
     )
 
-    T.note(
-        f"Churn rate {T.pct(m['churn_rate'])} (recency > 180 hari). Champions mencatat churn "
-        f"terendah ({T.pct(m['champion_churn'])}), sementara At Risk, Hibernating, Potential "
-        "Loyalist, dan Need Attention mencapai 100%. Rekomendasi: prioritaskan Loyal Customers "
-        "yang mulai tidak aktif, jalankan reaktivasi bertahap untuk At Risk/Hibernating, dan "
-        "tinjau ulang definisi churn agar mempertimbangkan nilai pelanggan."
+    with st.expander("Evaluasi Model ML Churn (XGBoost Classifier — Benchmark Teknis)"):
+        st.caption(
+            "Model klasifikasi churn dilatih dengan desain time-based cutoff + horizon 180 hari (anti-leakage). "
+            "Karena dataset bersifat simulasi/acak, daya pisah model setara baseline (AUC 0.498) sehingga probabilitas "
+            "disajikan sebagai benchmark teknis, bukan acuan tunggal prioritas bisnis."
+        )
+        T.render_table(
+            ["Algoritma", "Skema Validasi", "ROC-AUC", "F1-Score", "Interpretasi"],
+            [
+                [
+                    T.strong("XGBoost Classifier"),
+                    "Time-based cutoff (horizon 180 hari)",
+                    T.strong("0.498"),
+                    T.strong("0.806"),
+                    "Setara tebak acak (data sintetis); prioritas bisnis gunakan RFM + CLV historis.",
+                ]
+            ],
+            min_width=640,
+        )
+        st.plotly_chart(
+            T.chart_theme(hist_churn(customers), height=240),
+            width="stretch",
+            config={"displayModeBar": False, "responsive": True},
+            key="ch_hist_bench",
+        )
+
+    T.insight_box(
+        findings=[
+            f"Churn rate deskriptif mencapai {T.pct(m['churn_rate'])} ({T.number(m['churned'])} pelanggan) dengan total nilai historis berisiko {T.money(m['revenue_at_risk'])}.",
+            f"Champions mencatat churn terendah ({T.pct(m['champion_churn'])}), sedangkan At Risk & Hibernating mencapai 100%.",
+            "Pada perbandingan Churn vs Active, faktor pembeda utama adalah jeda waktu beli (Recency), sedangkan AOV dan demografi relatif merata antar kelompok.",
+        ],
+        recommendations=[
+            "Prioritaskan win-back pada Top 25 pelanggan churn dengan CLV historis tertinggi terlebih dahulu agar ROI kampanye maksimal.",
+            "Pasang pengingat otomatis (email/push) pada hari ke-90 dan ke-150 sejak transaksi terakhir sebelum pelanggan melewati batas churn 180 hari.",
+            "Gunakan pendekatan RFM + CLV historis untuk eksekusi retensi harian sambil mengumpulkan data perilaku nyata (klik, keranjang, komplain) untuk meningkatkan AUC model ML.",
+        ],
+        title="Temuan Utama & Rekomendasi — Churn & Retensi",
     )
 
 
@@ -765,8 +978,9 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
         "High CLV",
         f"{T.number(m['high_count'])} pelanggan",
         avatars_from(high),
-        "Lihat",
     )
+
+    champ_mult = (m["champions_avg"] / m["avg_clv"]) if m["avg_clv"] else 0.0
 
     left, right = st.columns([1.55, 1])
     with left:
@@ -787,18 +1001,18 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
             T.number(m["high_count"]),
             f"{T.pct(m['high_count'] / m['total'])} dari pelanggan",
             f"Avg {T.money(m['avg_clv'])} · Champions {T.money(m['champions_avg'])}",
-            "Butuh retensi",
+            "Fokus retensi bernilai tinggi",
         )
         T.lime_card(
-            "Rekomendasi CLV",
-            "8",
-            "Fokus retensi High CLV & Champions.",
-            "Buka rekomendasi",
+            "Rasio CLV Champions",
+            f"{champ_mult:.1f}×",
+            f"Champions ({T.money(m['champions_avg'])}) dibanding rata-rata ({T.money(m['avg_clv'])}).",
+            "Acuan CLV historis",
         )
 
     T.section_header(
-        "Komposisi & Distribusi CLV",
-        "Sebaran segmen nilai dan distribusi CLV historis.",
+        "Komposisi, Distribusi & Perbandingan CLV per Segmen",
+        "Sebaran segmen nilai, distribusi CLV historis, dan rata-rata CLV tiap segmen RFM.",
     )
     left, right = st.columns(2)
     with left:
@@ -818,6 +1032,20 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
             height=300,
             key="clv_hist",
         )
+
+    seg_clv = (
+        customers.groupby("rfm_segment", as_index=False)["monetary"]
+        .mean()
+        .rename(columns={"monetary": "avg_clv"})
+        .sort_values("avg_clv", ascending=False)
+    )
+    T.chart_card(
+        "Rata-rata CLV Historis per Segmen RFM",
+        "Perbandingan langsung nilai belanja rata-rata pelanggan bernilai tinggi vs rendah.",
+        hbar_light(seg_clv, "avg_clv", "rfm_segment", T.CHART2, "money"),
+        height=300,
+        key="clv_by_segment",
+    )
 
     T.section_header(
         "Top Customer berdasarkan CLV Historis",
@@ -844,17 +1072,48 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
         "Diurutkan berdasarkan CLV historis.",
         ["Pelanggan", "Negara", "Segmen", "Frequency", "CLV Historis", "CLV Prediksi", "Prob. Churn"],
         rows,
-        action="Lihat semua",
         max_height=420,
         min_width=1000,
     )
 
-    T.note(
-        f"Hanya {T.number(m['high_count'])} customer masuk segmen High CLV. Rata-rata CLV historis "
-        f"Champions {T.money(m['champions_avg'])} vs Lost {T.money(m['lost_avg'])}. CLV prediktif "
-        f"(rata-rata {T.money(m['avg_pred'])}) belum dapat diandalkan karena dataset simulasi memiliki "
-        "daya pisah rendah. Rekomendasi: jadikan CLV historis sebagai acuan, fokuskan retensi pada "
-        "pelanggan high-value, dan dorong upsell/cross-sell ke Loyal Customers."
+    with st.expander("Evaluasi Model ML CLV (XGBoost 2-Stage — Benchmark Teknis)"):
+        st.caption(
+            "Model CLV prediktif 180 hari menggunakan pendekatan 2 tahap: P(active) × E[revenue | active]. "
+            "Hasil evaluasi menunjukkan RMSE model belum mengalahkan baseline rata-rata karena sifat acak dataset sintetis."
+        )
+        T.render_table(
+            ["Model", "Active AUC", "RMSE", "R²", "Keterangan"],
+            [
+                [
+                    T.muted("Baseline (Mean)"),
+                    "-",
+                    T.strong("563.17"),
+                    "0.000",
+                    "Acuan rata-rata historis",
+                ],
+                [
+                    T.strong("XGBoost 2-Stage CLV"),
+                    T.strong("0.487"),
+                    T.strong("571.93"),
+                    T.strong("-0.031"),
+                    "Belum melampaui baseline; gunakan CLV historis sebagai acuan utama.",
+                ],
+            ],
+            min_width=640,
+        )
+
+    T.insight_box(
+        findings=[
+            f"Rata-rata CLV historis seluruh pelanggan sebesar {T.money(m['avg_clv'])}, dengan Champions mencapai {T.money(m['champions_avg'])} ({champ_mult:.1f}× rata-rata) dibanding Lost ({T.money(m['lost_avg'])}).",
+            f"Hanya {T.number(m['high_count'])} pelanggan ({T.pct(m['high_count'] / m['total'])}) yang masuk kategori High pada segmen CLV prediktif (rata-rata prediksi {T.money(m['avg_pred'])}).",
+            "Kurva Pareto dan perbandingan CLV antar segmen menunjukkan konsentrasi pendapatan yang kuat pada kelompok kecil pelanggan bernilai tinggi.",
+        ],
+        recommendations=[
+            "Jadikan CLV historis (monetary) dan segmen RFM sebagai dasar alokasi anggaran retensi, bukan skor CLV prediksi semata.",
+            "Berikan layanan prioritas dan program retensi khusus untuk Top 25 pelanggan serta segmen Champions.",
+            "Dorong upsell & cross-sell produk bernilai lebih tinggi kepada Loyal Customers agar naik ke tier Champions.",
+        ],
+        title="Temuan Utama & Rekomendasi — Customer Lifetime Value (CLV)",
     )
 
 
@@ -985,7 +1244,6 @@ def render_filter_row(min_date, max_date, countries, categories) -> None:
             key="segment_filter",
             label_visibility="collapsed",
             width="stretch",
-            wrap=True,
         )
     with right:
         with st.popover("Filter", icon=":material/tune:", use_container_width=True):
@@ -1011,6 +1269,7 @@ def render_filter_row(min_date, max_date, countries, categories) -> None:
 
 def main() -> None:
     orders, _, _, _ = D.load_data()
+    raw_orders = D.load_raw_orders()
     min_date = orders["order_date"].min().date()
     max_date = orders["order_date"].max().date()
     countries = sorted(orders["country"].dropna().unique().tolist())
@@ -1047,6 +1306,9 @@ def main() -> None:
 
     filtered = D.apply_filters(
         orders, date_range, selected_countries, selected_categories, segment_filter
+    )
+    raw_filtered = D.filter_raw_orders(
+        raw_orders, date_range, selected_countries, selected_categories
     )
 
     if filtered.empty:
@@ -1136,7 +1398,7 @@ def main() -> None:
     render_filter_row(min_date, max_date, countries, categories)
 
     if page == "Ringkasan":
-        render_overview(filtered, customers, m)
+        render_overview(filtered, customers, m, raw_filtered)
     elif page == "Segmentasi":
         render_segmentation(filtered, customers, m)
     elif page == "Churn":
