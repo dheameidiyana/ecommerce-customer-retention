@@ -1144,6 +1144,17 @@ div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .
   gap: 0.7rem !important;
   box-shadow: 0 1px 3px rgba(17, 26, 21, 0.04);
 }
+
+/* ------------------------ Model conclusion --------------------------- */
+[class*="st-key-model_conclusion"] .risk-card,
+[class*="st-key-model_conclusion"] .lime-card {
+  margin-top: 0;
+  min-height: 152px;
+}
+[class*="st-key-model_conclusion"] [data-testid="stHorizontalBlock"] {
+  align-items: stretch;
+  gap: 1rem;
+}
 """
 
 CSS = "<style>" + FONT_IMPORT + ROOT + STATIC_CSS + "</style>"

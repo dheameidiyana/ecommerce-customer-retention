@@ -101,10 +101,10 @@ Forest Workspace:
   status churn, churn rate per negara, donut komposisi CLV historis, dan Pareto.
   Halaman utama hanya memakai data aktual, RFM, churn deskriptif, dan CLV historis.
 - Halaman **Evaluasi Model** memusatkan seluruh output model:
-  - **Lapis 1:** histogram distribusi probabilitas churn dan CLV prediksi.
-  - **Lapis 2 — Churn:** confusion matrix, kalibrasi, ROC/PR, bar jumlah churn
+  - **Distribusi Skor Model:** histogram probabilitas churn dan CLV prediksi.
+  - **Churn — Actual vs Predicted:** confusion matrix, kalibrasi, ROC/PR, bar jumlah churn
     aktual vs prediksi, Brier score, tabel model vs baseline, contoh pelanggan.
-  - **Lapis 2 — CLV:** scatter actual vs predicted, decile actual vs predicted,
+  - **CLV — Actual vs Predicted:** scatter actual vs predicted, decile actual vs predicted,
     total actual vs prediksi, histogram error, MAE/RMSE/WAPE/R², contoh pelanggan.
   - Kesimpulan: satu horizon 180 hari, bukan forecast time-series; model belum
     layak untuk targeting.

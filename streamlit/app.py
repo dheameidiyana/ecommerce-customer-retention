@@ -1636,16 +1636,23 @@ def render_model(artifacts: dict) -> None:
         ]
     )
     T.note(
-        f"Metrik dihitung pada test set time-based: cutoff {meta['test_cutoff']} "
+        f"Test set time-based: cutoff {meta['test_cutoff']} "
         f"(n={T.number(meta['n_test'])}; churn {T.pct(meta['test_churn_rate'])}). "
-        "Skor model dihitung sekali pada cutoff tersebut dan tidak berubah mengikuti filter dashboard. "
-        "Cara baca: AKTUAL = transaksi/aturan (mis. monetary, churn recency > 180 hari); "
-        "MODEL = churn_probability, clv_predicted, clv_segment. Ini prediksi cross-sectional satu "
-        "horizon 180 hari, bukan forecast time-series."
+        "Prediksi untuk satu horizon 180 hari; skor model tidak berubah mengikuti filter. "
+        "Ini bukan forecast time-series."
     )
+    with st.expander("Metode & cara baca"):
+        st.markdown(
+            f"- **Cutoff train / test:** {meta['train_cutoff']} / {meta['test_cutoff']} "
+            f"(train n={T.number(meta['n_train'])}, test n={T.number(meta['n_test'])}).\n"
+            "- **Anti-leakage:** fitur dihitung sampai cutoff; target diambil dari 180 hari setelah cutoff.\n"
+            "- **AKTUAL:** transaksi/aturan, misalnya `monetary` dan churn `recency > 180 hari`.\n"
+            "- **MODEL:** `churn_probability`, `clv_predicted`, `clv_segment`.\n"
+            f"- **Snapshot data:** {meta['snapshot']}."
+        )
 
     T.section_header(
-        "Lapis 1 — Distribusi Skor Model",
+        "Distribusi Skor Model",
         "Sebaran skor model; bukan ukuran akurasi.",
     )
     left, right = st.columns(2)
@@ -1654,7 +1661,7 @@ def render_model(artifacts: dict) -> None:
             "Distribusi Probabilitas Churn",
             "Histogram churn_probability pada test set; garis 0,50 = threshold.",
             hist_churn(artifacts["churn_scores"]),
-            height=290,
+            height=300,
             key="md_churn_hist",
         )
     with right:
@@ -1662,7 +1669,7 @@ def render_model(artifacts: dict) -> None:
             "Distribusi CLV Prediksi",
             "Histogram clv_predicted pada test set.",
             hist_predicted_clv(artifacts["clv_scatter"]),
-            height=290,
+            height=300,
             key="md_clv_hist",
         )
 
@@ -1770,17 +1777,16 @@ def render_model(artifacts: dict) -> None:
         "Sampel acak (seed 42) dari test set; prediksi churn memakai threshold 0,50.",
         ["Pelanggan", "Churn Aktual", "Prob. Churn (model)", "Churn Prediksi"],
         churn_sample_rows,
-        max_height=420,
+        max_height=None,
         min_width=720,
         key="md_churn_sample",
         page_size=10,
     )
     T.note(
-        f"Prediksi churn {T.number(predicted_churn)} vs aktual {T.number(actual_churn)}. "
-        f"F1 {model_churn['f1']:.3f} berada di bawah baseline semua-churn "
-        f"({base_churn['f1']:.3f}); ROC-AUC {model_churn['roc_auc']:.3f} mendekati 0,5; "
-        f"Brier {model_churn['brier']:.4f} vs baseline {base_churn['brier']:.4f}. "
-        "Model belum memberi daya pisah yang berguna untuk targeting."
+        f"Prediksi churn {T.number(predicted_churn)} vs aktual {T.number(actual_churn)}; "
+        f"F1 {model_churn['f1']:.3f} < baseline {base_churn['f1']:.3f}; "
+        f"AUC {model_churn['roc_auc']:.3f}; Brier {model_churn['brier']:.4f} > baseline "
+        f"{base_churn['brier']:.4f}. Model belum layak untuk targeting."
     )
 
     T.section_header(
@@ -1814,7 +1820,7 @@ def render_model(artifacts: dict) -> None:
             "Actual vs Predicted per Decile",
             "Rata-rata revenue aktual vs prediksi untuk tiap decile skor CLV.",
             clv_decile_chart(artifacts["clv_decile"]),
-            height=320,
+            height=300,
             key="md_decile",
             legend=True,
         )
@@ -1823,7 +1829,7 @@ def render_model(artifacts: dict) -> None:
             "Scatter Actual vs Predicted",
             "Sumbu x dipotong pada persentil 99; 82,2% actual bernilai 0; garis = prediksi sempurna.",
             clv_scatter_chart(artifacts["clv_scatter"]),
-            height=320,
+            height=300,
             key="md_scatter",
             legend=True,
         )
@@ -1847,10 +1853,7 @@ def render_model(artifacts: dict) -> None:
     T.note(
         f"Total actual 180 hari ${meta['clv_actual_total']:,.0f} vs prediksi "
         f"${meta['clv_predicted_total']:,.0f} (baseline mean ${meta['clv_baseline_total']:,.0f}). "
-        f"Rata-rata actual {T.money(meta['clv_actual_mean'])} vs prediksi "
-        f"{T.money(meta['clv_predicted_mean'])}; {T.pct(meta['clv_actual_zero_share'])} "
-        "pelanggan aktual tidak berbelanja pada horizon. MAE/WAPE lebih baik dari baseline, tetapi "
-        "RMSE/R² lebih buruk; rata-rata aktual per decile tidak monoton dan model under-predict "
+        f"MAE/WAPE lebih baik dari baseline, tetapi RMSE/R² lebih buruk; model under-predict "
         "pelanggan bernilai tinggi."
     )
 
@@ -1871,34 +1874,34 @@ def render_model(artifacts: dict) -> None:
         "Sampel acak (seed 42) dari test set; error = actual - prediksi.",
         ["Pelanggan", "Actual 180 Hari", "Prediksi CLV", "Error"],
         sample_rows,
-        max_height=420,
+        max_height=None,
         min_width=720,
         key="md_sample",
         page_size=10,
     )
 
     T.section_header(
-        "Kesimpulan & keputusan",
+        "Kesimpulan & Keputusan",
         "Model bukan alat targeting yang layak pada dataset ini.",
     )
-    left, right = st.columns(2)
-    with left:
-        T.risk_card(
-            "Model belum layak",
-            f"AUC {model_churn['roc_auc']:.3f}",
-            "≈ acak",
-            f"F1 {model_churn['f1']:.3f} < baseline {base_churn['f1']:.3f}",
-        )
-    with right:
-        T.lime_card(
-            "Keputusan",
-            "RFM + CLV historis",
-            "Gunakan monetary dan segmen RFM; skor model hanya benchmark.",
-        )
+    with st.container(key="model_conclusion"):
+        left, right = st.columns(2)
+        with left:
+            T.risk_card(
+                "Model belum layak",
+                f"AUC {model_churn['roc_auc']:.3f}",
+                "≈ acak",
+                f"F1 {model_churn['f1']:.3f} < baseline {base_churn['f1']:.3f}",
+            )
+        with right:
+            T.lime_card(
+                "Keputusan",
+                "RFM + CLV historis",
+                "Gunakan monetary dan segmen RFM; skor model hanya benchmark.",
+            )
     T.note(
-        "Limitasi: dataset simulasi tidak memiliki sinyal prediktif yang cukup; hasil model tidak "
-        "dipakai untuk keputusan. Rekomendasi: gunakan RFM/CLV historis, dan evaluasi ulang model "
-        "jika tersedia data transaksi nyata yang lebih kaya."
+        "Limitasi: data simulasi tidak memiliki sinyal prediktif yang cukup. Rekomendasi: gunakan "
+        "RFM/CLV historis dan evaluasi ulang model jika tersedia data transaksi nyata yang lebih kaya."
     )
 
 

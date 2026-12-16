@@ -44,8 +44,8 @@ Durasi: 10 menit · Dashboard: Streamlit · Dataset: simulasi `ecommerce_dataset
 - Baseline: semua pelanggan dianggap churn (churn) dan rata-rata train (CLV).
 
 ## 6. Hasil Analisis & Model
-- **Lapis 1 — distribusi skor model:** histogram `churn_probability` dan `clv_predicted`; bukan ukuran akurasi.
-- **Lapis 2 — actual vs predicted:** churn (confusion, kalibrasi, ROC/PR, bar actual vs prediksi, Brier); CLV (scatter, decile, total bar, error histogram, MAE/RMSE/WAPE/R²).
+- **Distribusi skor model:** histogram `churn_probability` dan `clv_predicted`; bukan ukuran akurasi.
+- **Actual vs predicted:** churn (confusion, kalibrasi, ROC/PR, bar actual vs prediksi, Brier); CLV (scatter, decile, total bar, error histogram, MAE/RMSE/WAPE/R²).
 - **Business overview:** revenue 4.557.268 dari 6.068 order dan 3.532 pelanggan; AOV 751; repeat rate 48,1%; churn rate 74,52%.
 - **RFM:** Champions 600 pelanggan; Hibernating 1.091; At Risk 321; Lost 184.
 - **CLV historis (tercile monetary):** High 1.177 pelanggan (33,3%), Medium 1.173, Low 1.182; High CLV mulai ≥ 1.176.
