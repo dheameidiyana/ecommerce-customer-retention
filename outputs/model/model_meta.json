@@ -1,0 +1,32 @@
+{
+  "snapshot": "2025-08-24",
+  "train_cutoff": "2024-08-24",
+  "test_cutoff": "2025-02-25",
+  "horizon_days": 180,
+  "churn_threshold": 0.5,
+  "n_train": 2784,
+  "n_test": 3209,
+  "train_churn_rate": 0.8207614942528736,
+  "test_churn_rate": 0.8223745715176067,
+  "features": [
+    "frequency",
+    "monetary",
+    "avg_order_value",
+    "tenure_days",
+    "recency_at_cutoff",
+    "purchase_rate"
+  ],
+  "clv_baseline_mean": 148.5280172413793,
+  "clv_actual_mean": 148.69554378311,
+  "clv_predicted_mean": 81.84341681333748,
+  "clv_actual_median": 0.0,
+  "clv_actual_zero_share": 0.8223745715176067,
+  "active_score_auc": 0.48506179241206465,
+  "churn_actual_total": 2639,
+  "churn_predicted_total": 2518,
+  "churn_baseline_predicted_total": 3209,
+  "clv_actual_total": 477164.0,
+  "clv_predicted_total": 262635.524554,
+  "clv_baseline_total": 476626.4073275862,
+  "source": "analysis/01_eda_preprocessing.ipynb"
+}

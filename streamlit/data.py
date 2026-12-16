@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -7,6 +8,7 @@ import streamlit as st
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data" / "processed"
+MODEL_DIR = BASE_DIR / "outputs" / "model"
 
 CUSTOMER_COLUMNS = [
     "customer_id",
@@ -30,6 +32,7 @@ CUSTOMER_COLUMNS = [
     "churn_probability",
     "clv_predicted",
     "clv_segment",
+    "clv_hist_segment",
     "dominant_category",
 ]
 
@@ -41,6 +44,9 @@ def load_data():
         DATA_DIR / "dim_customer.csv",
         parse_dates=["first_order_date", "last_order_date"],
     )
+    customers["clv_hist_segment"] = pd.qcut(
+        customers["monetary"], q=3, labels=["Low", "Medium", "High"]
+    )
     products = pd.read_csv(DATA_DIR / "dim_product.csv")
     dates = pd.read_csv(DATA_DIR / "dim_date.csv", parse_dates=["date"])
 
@@ -51,6 +57,24 @@ def load_data():
     orders["month_label"] = orders["order_date"].dt.strftime("%b %Y")
 
     return orders, customers, products, dates
+
+
+@st.cache_data(show_spinner=False)
+def load_model_artifacts():
+    return {
+        "meta": json.loads((MODEL_DIR / "model_meta.json").read_text(encoding="utf-8")),
+        "churn_metrics": pd.read_csv(MODEL_DIR / "churn_metrics.csv"),
+        "churn_roc": pd.read_csv(MODEL_DIR / "churn_roc.csv"),
+        "churn_pr": pd.read_csv(MODEL_DIR / "churn_pr.csv"),
+        "churn_confusion": pd.read_csv(MODEL_DIR / "churn_confusion.csv"),
+        "churn_calibration": pd.read_csv(MODEL_DIR / "churn_calibration.csv"),
+        "churn_feature_assoc": pd.read_csv(MODEL_DIR / "churn_feature_assoc.csv"),
+        "churn_scores": pd.read_csv(MODEL_DIR / "churn_scores.csv"),
+        "clv_metrics": pd.read_csv(MODEL_DIR / "clv_metrics.csv"),
+        "clv_scatter": pd.read_csv(MODEL_DIR / "clv_scatter.csv"),
+        "clv_decile": pd.read_csv(MODEL_DIR / "clv_decile.csv"),
+        "sample_compare": pd.read_csv(MODEL_DIR / "sample_compare.csv"),
+    }
 
 
 def customer_frame(orders: pd.DataFrame) -> pd.DataFrame:

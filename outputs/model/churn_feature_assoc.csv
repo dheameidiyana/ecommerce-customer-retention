@@ -1,0 +1,7 @@
+feature,label,correlation
+frequency,Frequency,-0.015115707789470282
+monetary,Monetary,0.023365764501408582
+avg_order_value,Avg order value,0.023902436778322222
+tenure_days,Tenure,0.0025876569323280514
+recency_at_cutoff,Recency at cutoff,0.005009689148017712
+purchase_rate,Purchase rate,-0.02485398124495122

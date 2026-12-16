@@ -20,11 +20,11 @@ st.set_page_config(
 
 T.inject_css()
 
-NAV_OPTIONS = ["Ringkasan", "Segmentasi", "Churn", "CLV", "Pelanggan"]
+NAV_OPTIONS = ["Ringkasan", "Segmentasi", "Churn", "CLV", "Model", "Pelanggan"]
 
 NAV_GROUPS = [
     (
-        "Halaman 1 · Overview",
+        "Halaman 1 · Business Overview",
         [
             {"value": "Ringkasan", "label": "Business Overview", "icon": "space_dashboard"},
         ],
@@ -35,6 +35,7 @@ NAV_GROUPS = [
             {"value": "Segmentasi", "label": "Segmentasi RFM", "icon": "groups"},
             {"value": "Churn", "label": "Churn & Retensi", "icon": "trending_down"},
             {"value": "CLV", "label": "Customer Value", "icon": "diamond"},
+            {"value": "Model", "label": "Evaluasi Model", "icon": "model_training"},
             {"value": "Pelanggan", "label": "Pelanggan", "icon": "person"},
         ],
     ),
@@ -87,7 +88,7 @@ def compute_metrics(orders: pd.DataFrame, customers: pd.DataFrame) -> dict:
     champions = customers[customers["rfm_segment"] == "Champions"]
     at_risk = customers[customers["rfm_segment"] == "At Risk"]
     hibernating = customers[customers["rfm_segment"] == "Hibernating"]
-    high = customers[customers["clv_segment"] == "High"]
+    high = customers[customers["clv_hist_segment"] == "High"]
     lost = customers[customers["rfm_segment"] == "Lost"]
 
     total_monetary = float(customers["monetary"].sum())
@@ -119,7 +120,7 @@ def compute_metrics(orders: pd.DataFrame, customers: pd.DataFrame) -> dict:
         "high": high,
         "high_count": len(high),
         "avg_clv": float(customers["monetary"].mean()),
-        "avg_pred": float(customers["clv_predicted"].mean()),
+        "median_clv": float(customers["monetary"].median()),
         "lost_avg": float(lost["monetary"].mean()) if len(lost) else 0.0,
         "revenue_at_risk": float(customers.loc[customers["churn"] == 1, "monetary"].sum()),
         "total_monetary": total_monetary,
@@ -424,7 +425,7 @@ def hist_churn(customers: pd.DataFrame):
         annotation_position="top",
     )
     fig.update_layout(
-        xaxis_title="Probabilitas churn",
+        xaxis_title="Probabilitas churn (model)",
         yaxis_title="Jumlah pelanggan",
         showlegend=False,
     )
@@ -604,9 +605,9 @@ def clv_revenue_bar(customers: pd.DataFrame):
         return blank_fig()
     order = ["High", "Medium", "Low"]
     revenue = (
-        customers.groupby("clv_segment", as_index=False)["monetary"]
+        customers.groupby("clv_hist_segment", as_index=False)["monetary"]
         .sum()
-        .rename(columns={"monetary": "revenue"})
+        .rename(columns={"monetary": "revenue", "clv_hist_segment": "clv_segment"})
     )
     revenue["clv_segment"] = pd.Categorical(
         revenue["clv_segment"], categories=order, ordered=True
@@ -631,6 +632,321 @@ def clv_revenue_bar(customers: pd.DataFrame):
         bargap=0.45,
     )
     top = float(revenue["revenue"].max())
+    fig.update_yaxes(range=[0, top * 1.18 if top else 1])
+    return fig
+
+
+def roc_chart(roc: pd.DataFrame):
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=roc["fpr"],
+            y=roc["tpr"],
+            mode="lines",
+            name="XGBoost",
+            line=dict(color=T.CHART1, width=2.6),
+            hovertemplate="FPR %{x:.3f}<br>TPR %{y:.3f}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[0, 1],
+            y=[0, 1],
+            mode="lines",
+            name="Acak",
+            line=dict(color=T.MUTED, width=1.2, dash="dash"),
+            hoverinfo="skip",
+        )
+    )
+    fig.update_layout(
+        xaxis_title="False Positive Rate",
+        yaxis_title="True Positive Rate",
+        xaxis_range=[0, 1],
+        yaxis_range=[0, 1.02],
+    )
+    return fig
+
+
+def pr_chart(pr: pd.DataFrame):
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=pr["recall"],
+            y=pr["precision"],
+            mode="lines",
+            name="XGBoost",
+            line=dict(color=T.CHART2, width=2.6),
+            hovertemplate="Recall %{x:.3f}<br>Precision %{y:.3f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        xaxis_title="Recall",
+        yaxis_title="Precision",
+        xaxis_range=[0, 1],
+        yaxis_range=[0, 1.02],
+    )
+    return fig
+
+
+def confusion_heatmap(confusion: pd.DataFrame):
+    pivot = (
+        confusion.pivot(index="actual", columns="predicted", values="count")
+        .reindex(index=["Aktif", "Churn"], columns=["Aktif", "Churn"])
+        .fillna(0)
+    )
+    z = pivot.to_numpy()
+    text = [[f"{int(value):,}" for value in row] for row in z]
+    fig = go.Figure(
+        go.Heatmap(
+            z=z,
+            x=pivot.columns.tolist(),
+            y=pivot.index.tolist(),
+            text=text,
+            texttemplate="%{text}",
+            textfont=dict(color=T.FOREST, size=14),
+            colorscale=[
+                [0.0, "#F7F5EE"],
+                [0.45, "#D7E8C4"],
+                [1.0, T.CHART1],
+            ],
+            zmin=0,
+            zmax=max(1, int(z.max())),
+            showscale=False,
+            xgap=4,
+            ygap=4,
+            hovertemplate="Aktual %{y} · Prediksi %{x}<br>%{z:,} pelanggan<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        xaxis_title="Prediksi model",
+        yaxis_title="Aktual",
+        yaxis=dict(autorange="reversed"),
+    )
+    return fig
+
+
+def calibration_chart(calibration: pd.DataFrame):
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=calibration["mean_pred"],
+            y=calibration["observed_churn"],
+            mode="lines+markers",
+            name="Model",
+            line=dict(color=T.WARNING, width=2.4),
+            marker=dict(size=8),
+            text=calibration["customers"],
+            hovertemplate=(
+                "Prediksi %{x:.3f}<br>Aktual %{y:.3f}"
+                "<br>%{text} pelanggan<extra></extra>"
+            ),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[0, 1],
+            y=[0, 1],
+            mode="lines",
+            name="Sempurna",
+            line=dict(color=T.MUTED, width=1.2, dash="dash"),
+            hoverinfo="skip",
+        )
+    )
+    fig.update_layout(
+        xaxis_title="Rata-rata probabilitas prediksi",
+        yaxis_title="Churn aktual",
+        xaxis_range=[0, 1],
+        yaxis_range=[0, 1.02],
+    )
+    return fig
+
+
+def feature_assoc_bar(assoc: pd.DataFrame):
+    data = assoc.sort_values("correlation")
+    colors = [T.CHART1 if value < 0 else T.WARNING for value in data["correlation"]]
+    fig = go.Figure(
+        go.Bar(
+            x=data["correlation"],
+            y=data["label"],
+            orientation="h",
+            marker_color=colors,
+            text=[f"{value:+.3f}" for value in data["correlation"]],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}: %{x:+.3f}<extra></extra>",
+        )
+    )
+    limit = max(0.05, float(data["correlation"].abs().max()) * 1.6)
+    fig.update_layout(
+        xaxis_title="Korelasi Pearson vs churn 180 hari ke depan",
+        yaxis_title="",
+        showlegend=False,
+        bargap=0.4,
+    )
+    fig.update_xaxes(range=[-limit, limit])
+    fig.add_vline(x=0, line_color=T.LINE_STRONG, line_width=1)
+    return fig
+
+
+def clv_decile_chart(decile: pd.DataFrame):
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=decile["decile"],
+            y=decile["avg_actual"],
+            name="Aktual",
+            marker_color=T.CHART1,
+            hovertemplate="Decile %{x}<br>Aktual $%{y:,.0f}<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            x=decile["decile"],
+            y=decile["avg_predicted"],
+            name="Prediksi",
+            marker_color=T.WARNING,
+            hovertemplate="Decile %{x}<br>Prediksi $%{y:,.0f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        barmode="group",
+        xaxis_title="Decile skor CLV (1 = prediksi terendah)",
+        yaxis_title="Rata-rata revenue 180 hari",
+        bargap=0.25,
+        bargroupgap=0.08,
+    )
+    fig.update_xaxes(dtick=1)
+    return fig
+
+
+def clv_scatter_chart(scatter: pd.DataFrame):
+    x_max = float(scatter["actual_clv"].quantile(0.99)) or 1.0
+    y_max = float(scatter["predicted_clv"].max()) or 1.0
+    visible = scatter[scatter["actual_clv"] <= x_max]
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scattergl(
+            x=visible["actual_clv"],
+            y=visible["predicted_clv"],
+            mode="markers",
+            name="Pelanggan",
+            marker=dict(color=T.CHART3, size=5, opacity=0.28),
+            hovertemplate="Aktual $%{x:,.0f}<br>Prediksi $%{y:,.0f}<extra></extra>",
+        )
+    )
+    limit = min(x_max, y_max)
+    fig.add_trace(
+        go.Scatter(
+            x=[0, limit],
+            y=[0, limit],
+            mode="lines",
+            name="Sempurna",
+            line=dict(color=T.WARNING, width=1.6, dash="dash"),
+            hoverinfo="skip",
+        )
+    )
+    fig.update_layout(
+        xaxis_title="Actual revenue 180 hari",
+        yaxis_title="Predicted CLV",
+    )
+    fig.update_xaxes(range=[0, x_max * 1.05])
+    fig.update_yaxes(range=[0, y_max * 1.1])
+    return fig
+
+
+def hist_predicted_clv(scatter: pd.DataFrame):
+    fig = px.histogram(
+        scatter,
+        x="predicted_clv",
+        nbins=30,
+        color_discrete_sequence=[T.CHART3],
+    )
+    fig.update_traces(marker_line_color=T.WHITE, marker_line_width=1)
+    fig.update_layout(
+        xaxis_title="CLV prediksi (model)",
+        yaxis_title="Jumlah pelanggan",
+        showlegend=False,
+    )
+    return fig
+
+
+def residual_hist(scatter: pd.DataFrame):
+    fig = px.histogram(
+        scatter,
+        x="error",
+        nbins=40,
+        color_discrete_sequence=[T.WARNING],
+    )
+    fig.update_traces(marker_line_color=T.WHITE, marker_line_width=1)
+    fig.add_vline(x=0, line_color=T.FOREST, line_width=1)
+    fig.update_layout(
+        xaxis_title="Error (actual - prediksi)",
+        yaxis_title="Jumlah pelanggan",
+        showlegend=False,
+    )
+    return fig
+
+
+def churn_count_compare(meta: dict):
+    data = pd.DataFrame(
+        {
+            "Kelompok": ["Aktual", "Prediksi model", "Baseline"],
+            "Jumlah": [
+                meta["churn_actual_total"],
+                meta["churn_predicted_total"],
+                meta["churn_baseline_predicted_total"],
+            ],
+        }
+    )
+    data["Label"] = [T.number(v) for v in data["Jumlah"]]
+    fig = px.bar(data, x="Kelompok", y="Jumlah", text="Label")
+    fig.update_traces(
+        marker_color=[T.CHART1, T.WARNING, T.MUTED],
+        texttemplate="%{text}",
+        textposition="outside",
+        cliponaxis=False,
+        marker_line_width=0,
+        textfont=dict(size=10, color=T.INK),
+    )
+    fig.update_layout(
+        xaxis_title="",
+        yaxis_title="Jumlah pelanggan churn",
+        showlegend=False,
+        bargap=0.4,
+    )
+    top = float(data["Jumlah"].max())
+    fig.update_yaxes(range=[0, top * 1.18 if top else 1])
+    return fig
+
+
+def clv_total_compare(meta: dict):
+    data = pd.DataFrame(
+        {
+            "Kelompok": ["Aktual", "Prediksi model", "Baseline mean"],
+            "Total": [
+                meta["clv_actual_total"],
+                meta["clv_predicted_total"],
+                meta["clv_baseline_total"],
+            ],
+        }
+    )
+    data["Label"] = [f"${v:,.0f}" for v in data["Total"]]
+    fig = px.bar(data, x="Kelompok", y="Total", text="Label")
+    fig.update_traces(
+        marker_color=[T.CHART1, T.WARNING, T.MUTED],
+        texttemplate="%{text}",
+        textposition="outside",
+        cliponaxis=False,
+        marker_line_width=0,
+        textfont=dict(size=10, color=T.INK),
+    )
+    fig.update_layout(
+        xaxis_title="",
+        yaxis_title="Total revenue 180 hari",
+        showlegend=False,
+        bargap=0.4,
+    )
+    top = float(data["Total"].max())
     fig.update_yaxes(range=[0, top * 1.18 if top else 1])
     return fig
 
@@ -680,25 +996,26 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
             "Aturan rekomendasi untuk tiap segmen dan status churn.",
         )
 
-    T.section_header("Prioritas win-back", "Pelanggan bernilai tinggi yang perlu dihubungi.")
+    T.section_header(
+        "Prioritas win-back",
+        "Pelanggan yang sudah churn dengan nilai historis tertinggi.",
+    )
     rows = []
     for _, row in priority.iterrows():
-        prob = row["churn_probability"]
-        status = T.chip("Tinggi", "danger") if pd.notna(prob) and prob >= 0.7 else T.chip("Sedang", "warning")
         rows.append(
             [
                 T.avatar_cell(str(row["customer_id"]), str(row["country"])),
                 T.segment_chip(str(row["rfm_segment"])),
                 T.strong(f"{row['recency_days']:,.0f} hari"),
                 T.strong(T.money(row["monetary"])),
-                T.strong(f"{prob:.2f}" if pd.notna(prob) else "-"),
-                status,
+                T.strong(T.number(row["frequency"])),
+                T.chip("Churn", "danger"),
             ]
         )
     T.table_panel(
-        "Top 8 pelanggan berisiko",
-        "Top 8 pelanggan bernilai tinggi dengan risiko churn.",
-        ["Pelanggan", "Segmen", "Recency", "CLV Historis", "Prob. Churn", "Status"],
+        "Top 8 pelanggan churn bernilai historis tertinggi",
+        "Dipilih dari pelanggan berstatus churn (recency > 180 hari), diurutkan berdasarkan monetary.",
+        ["Pelanggan", "Segmen", "Recency", "CLV Historis", "Frequency", "Status Churn"],
         rows,
         max_height=360,
         min_width=980,
@@ -748,6 +1065,21 @@ def render_overview(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> N
         "Rekomendasi: pertahankan Champions, jalankan win-back untuk At Risk/Hibernating, "
         "dan dorong pembelian kedua New Customers."
     )
+    with st.expander("Sumber & metodologi"):
+        st.markdown(
+            "- **Dataset:** `ecommerce_dataset_10000.csv` — data simulasi, 10.000 baris, 20 kolom.\n"
+            "- **Order valid:** 6.068 order (exclude status Cancelled dan Returned), 3.532 pelanggan; "
+            "periode 25 Agustus 2022 – 24 Agustus 2025; snapshot 24 Agustus 2025.\n"
+            "- **Cleaning:** `signup_date` diabaikan karena anomali; tenure dihitung dari order pertama; "
+            "`review_text` dibuang karena tidak konsisten dengan rating.\n"
+            "- **Churn:** label deskriptif `recency > 180 hari`. Model churn memakai cutoff + horizon "
+            "180 hari agar tidak leakage; skor dihitung pada cutoff 25 Februari 2025.\n"
+            "- **CLV:** historis = `monetary` aktual. Prediktif = model 2 tahap XGBoost. Dashboard "
+            "memakai CLV historis sebagai acuan keputusan; skor model hanya benchmark.\n"
+            "- **Aktual vs model:** angka transaksi, RFM, churn deskriptif, dan monetary adalah data "
+            "aktual dari dataset simulasi; `churn_probability`, `clv_predicted`, dan `clv_segment` "
+            "adalah keluaran model."
+        )
 
 
 def render_segmentation(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
@@ -889,17 +1221,15 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
             "Prioritaskan At Risk & Hibernating dengan insentif kuat.",
         )
 
-    country_churn = (
-        customers[customers["churn"] == 1]
-        .groupby("country", as_index=False)["customer_id"]
-        .nunique()
-        .rename(columns={"customer_id": "churned"})
-        .sort_values("churned", ascending=False)
+    country_rate = (
+        customers.groupby("country", as_index=False)
+        .agg(churn_rate=("churn", "mean"), customers=("customer_id", "nunique"))
+        .sort_values("churn_rate", ascending=False)
     )
 
     T.section_header(
         "Status & Sebaran Churn",
-        "Komposisi status, probabilitas model, dan wilayah dengan churn tertinggi.",
+        "Komposisi status dan wilayah dengan churn rate tertinggi.",
     )
     left, right = st.columns([1, 1])
     with left:
@@ -916,19 +1246,12 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
         )
     with right:
         T.chart_card(
-            "Probabilitas Churn",
-            "Distribusi skor model (benchmark).",
-            hist_churn(customers),
-            height=270,
-            key="ch_hist",
+            "Churn Rate per Negara",
+            "Porsi pelanggan churn pada tiap negara (recency > 180 hari).",
+            hbar_light(country_rate, "churn_rate", "country", T.CHART1, "pct", top_n=8),
+            height=280,
+            key="ch_country",
         )
-    T.chart_card(
-        "Churned per Negara",
-        "Wilayah dengan jumlah churn tertinggi.",
-        hbar_light(country_churn, "churned", "country", T.CHART1, "count", top_n=8),
-        height=280,
-        key="ch_country",
-    )
 
     T.section_header(
         "Profil & Faktor Churn",
@@ -954,28 +1277,26 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
         )
 
     T.section_header(
-        "Pelanggan Berisiko Tinggi",
-        "Diurutkan berdasarkan probabilitas churn dari model (benchmark).",
+        "Pelanggan Churn Bernilai Historis Tinggi",
+        "Pelanggan yang sudah churn, diurutkan berdasarkan nilai historis untuk prioritas win-back.",
     )
-    risk = customers.sort_values("churn_probability", ascending=False).head(25)
+    churned = customers[customers["churn"] == 1].sort_values("monetary", ascending=False).head(25)
     rows = []
-    for _, row in risk.iterrows():
-        prob = row["churn_probability"]
-        status = T.chip("Tinggi", "danger") if pd.notna(prob) and prob >= 0.7 else T.chip("Sedang", "warning")
+    for _, row in churned.iterrows():
         rows.append(
             [
                 T.avatar_cell(str(row["customer_id"]), str(row["country"])),
                 T.segment_chip(str(row["rfm_segment"])),
                 T.strong(f"{row['recency_days']:,.0f} hari"),
-                T.strong(f"{prob:.2f}" if pd.notna(prob) else "-"),
                 T.strong(T.money(row["monetary"])),
-                status,
+                T.strong(T.number(row["frequency"])),
+                T.chip("Churn", "danger"),
             ]
         )
     T.table_panel(
-        "Top 25 Pelanggan Berisiko",
-        "Prioritas win-back berdasarkan skor model.",
-        ["Pelanggan", "Segmen", "Recency", "Prob. Churn", "CLV Historis", "Status"],
+        "Top 25 Pelanggan Churn",
+        "Sudah churn (recency > 180 hari), diurutkan berdasarkan monetary.",
+        ["Pelanggan", "Segmen", "Recency", "CLV Historis", "Frequency", "Status Churn"],
         rows,
         max_height=420,
         min_width=980,
@@ -993,7 +1314,7 @@ def render_churn(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None
 
 def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
     clv_segment = (
-        customers.groupby("clv_segment", as_index=False)["customer_id"]
+        customers.groupby("clv_hist_segment", as_index=False)["customer_id"]
         .nunique()
         .rename(columns={"customer_id": "customers"})
     )
@@ -1011,7 +1332,7 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
         )
     with right:
         T.risk_card(
-            "High CLV",
+            "High CLV Historis",
             T.number(m["high_count"]),
             f"{T.pct(m['high_count'] / m['total'])} dari pelanggan",
             f"Avg {T.money(m['avg_clv'])} · Champions {T.money(m['champions_avg'])}",
@@ -1020,7 +1341,7 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
         T.lime_card(
             "Rekomendasi CLV",
             str(len(SEGMENT_STRATEGY)),
-            "Fokus retensi High CLV & Champions.",
+            "Fokus retensi High CLV historis & Champions.",
         )
 
     T.section_header(
@@ -1029,11 +1350,11 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
     )
     left, right = st.columns(2)
     with left:
-        seg_counts = dict(zip(clv_segment["clv_segment"], clv_segment["customers"]))
+        seg_counts = dict(zip(clv_segment["clv_hist_segment"], clv_segment["customers"]))
         clv_order = ["High", "Medium", "Low"]
         T.donut_card(
-            "Komposisi Segmen CLV",
-            "Low / Medium / High; nilai tengah = High CLV.",
+            "Komposisi Segmen CLV Historis",
+            "Low / Medium / High berdasarkan tercile monetary historis.",
             clv_order,
             [seg_counts.get(k, 0) for k in clv_order],
             [T.SUCCESS, T.WARNING, T.CHART1],
@@ -1056,8 +1377,8 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
         "Porsi revenue historis yang disumbang tiap segmen nilai.",
     )
     T.chart_card(
-        "Revenue per Segmen CLV",
-        "Total monetary historis per segmen High / Medium / Low.",
+        "Revenue per Segmen CLV Historis",
+        "Total monetary historis per segmen High / Medium / Low (tercile historis).",
         clv_revenue_bar(customers),
         height=300,
         key="clv_revenue",
@@ -1070,22 +1391,25 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
     top = customers.sort_values("monetary", ascending=False).head(25)
     rows = []
     for _, row in top.iterrows():
-        prob = row["churn_probability"]
-        predicted = row["clv_predicted"]
+        status = (
+            T.chip("Churn", "danger")
+            if row["churn"] == 1
+            else T.chip("Aktif", "success")
+        )
         rows.append(
             [
                 T.avatar_cell(str(row["customer_id"]), str(row["country"])),
                 T.segment_chip(str(row["rfm_segment"])),
                 T.strong(T.number(row["frequency"])),
                 T.strong(T.money(row["monetary"])),
-                T.money(predicted) if pd.notna(predicted) else "-",
-                T.strong(f"{prob:.2f}" if pd.notna(prob) else "-"),
+                f"{row['recency_days']:,.0f} hari",
+                status,
             ]
         )
     T.table_panel(
         "Top 25 Pelanggan",
-        "Diurutkan berdasarkan CLV historis.",
-        ["Pelanggan", "Segmen", "Frequency", "CLV Historis", "CLV Prediksi", "Prob. Churn"],
+        "Diurutkan berdasarkan CLV historis (monetary aktual).",
+        ["Pelanggan", "Segmen", "Frequency", "CLV Historis", "Recency", "Status Churn"],
         rows,
         max_height=420,
         min_width=1000,
@@ -1093,11 +1417,11 @@ def render_clv(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> None:
     )
 
     T.note(
-        f"Hanya {T.number(m['high_count'])} customer masuk segmen High CLV. Rata-rata CLV historis "
-        f"Champions {T.money(m['champions_avg'])} vs Lost {T.money(m['lost_avg'])}. CLV prediktif "
-        f"(rata-rata {T.money(m['avg_pred'])}) belum dapat diandalkan karena dataset simulasi memiliki "
-        "daya pisah rendah. Rekomendasi: jadikan CLV historis sebagai acuan, fokuskan retensi pada "
-        "pelanggan high-value, dan dorong upsell/cross-sell ke Loyal Customers."
+        f"Sebanyak {T.number(m['high_count'])} pelanggan ({T.pct(m['high_count'] / m['total'])}) "
+        "masuk High CLV historis, yaitu tercile atas monetary. Rata-rata CLV historis "
+        f"Champions {T.money(m['champions_avg'])} vs Lost {T.money(m['lost_avg'])}. "
+        "CLV historis menjadi acuan prioritas retensi; evaluasi model prediktif tersedia di "
+        "halaman Evaluasi Model."
     )
 
 
@@ -1110,14 +1434,14 @@ def render_pelanggan(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> 
         "order_date", ascending=False
     )
 
-    prob = customer["churn_probability"]
-    predicted = customer["clv_predicted"]
+    status = "Churn" if customer["churn"] == 1 else "Aktif"
+    status_tone = "danger" if customer["churn"] == 1 else "success"
     T.kpi_strip(
         [
             {"label": "CLV HISTORIS", "value": T.money(customer["monetary"]), "note": "monetary historis", "tone": "success"},
             {"label": "FREQUENCY", "value": T.number(customer["frequency"]), "note": "jumlah order"},
             {"label": "RECENCY", "value": f"{customer['recency_days']:,.0f} hari", "note": "sejak transaksi terakhir"},
-            {"label": "PROB. CHURN", "value": f"{prob:.2f}" if pd.notna(prob) else "-", "note": "benchmark model", "tone": "warning"},
+            {"label": "STATUS", "value": status, "note": "recency > 180 hari", "tone": status_tone},
         ]
     )
 
@@ -1128,16 +1452,15 @@ def render_pelanggan(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> 
         [T.muted("Negara"), html.escape(str(customer["country"]))],
         [T.muted("Segmen RFM"), T.segment_chip(str(customer["rfm_segment"]))],
         [T.muted("Skor R / F / M"), f"{customer['r_score']} / {customer['f_score']} / {customer['m_score']}"],
-        [T.muted("Segmen CLV (prediktif)"), T.chip(str(customer["clv_segment"]), {"High": "success", "Medium": "lime", "Low": "gray"}.get(str(customer["clv_segment"]), "gray"))],
+        [T.muted("Segmen CLV Historis"), T.chip(str(customer["clv_hist_segment"]), {"High": "success", "Medium": "lime", "Low": "gray"}.get(str(customer["clv_hist_segment"]), "gray"))],
         [T.muted("Status"), T.chip("Churn", "danger") if customer["churn"] == 1 else T.chip("Active", "success")],
-        [T.muted("CLV Prediksi (benchmark)"), T.money(predicted) if pd.notna(predicted) else "-"],
         [T.muted("Kategori Dominan"), html.escape(str(customer["dominant_category"]))],
     ]
 
     left, right = st.columns([1, 1.45])
     with left:
         T.section_header("Profil Pelanggan", "Atribut utama pelanggan terpilih.")
-        with T.panel("Detail Profil", f"Customer {selected} · segmen CLV mengikuti prediksi (benchmark)."):
+        with T.panel("Detail Profil", f"Customer {selected} · profil dan nilai historis."):
             T.render_table(["Atribut", "Nilai"], profile_rows, max_height=420, min_width=320)
     with right:
         T.section_header(
@@ -1181,9 +1504,7 @@ def render_pelanggan(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> 
             "monetary",
             "recency_days",
             "churn",
-            "churn_probability",
-            "clv_predicted",
-            "clv_segment",
+            "clv_hist_segment",
         ]
     ].sort_values("monetary", ascending=False)
     query = st.text_input("Cari Customer ID", placeholder="Contoh: CUST1000")
@@ -1223,15 +1544,362 @@ def render_pelanggan(orders: pd.DataFrame, customers: pd.DataFrame, m: dict) -> 
                 "monetary": st.column_config.NumberColumn("CLV Historis", format="$%.0f"),
                 "recency_days": st.column_config.NumberColumn("Recency (hari)", format="%.0f"),
                 "churn": st.column_config.NumberColumn("Churn (0/1)", format="%d"),
-                "churn_probability": st.column_config.ProgressColumn(
-                    "Prob. Churn", format="%.2f", min_value=0.0, max_value=1.0
-                ),
-                "clv_predicted": st.column_config.NumberColumn("CLV Prediksi", format="$%.0f"),
-                "clv_segment": "Segmen CLV",
+                "clv_hist_segment": "Segmen CLV Historis",
             },
         )
         if pages > 1:
             T.pagination_controls(pg_key, page, pages, start, end, total)
+
+
+def render_model(artifacts: dict) -> None:
+    meta = artifacts["meta"]
+    churn_metrics = artifacts["churn_metrics"]
+    clv_metrics = artifacts["clv_metrics"]
+    model_churn = churn_metrics.loc[
+        churn_metrics["model"].str.contains("XGBoost", case=False)
+    ].iloc[0]
+    base_churn = churn_metrics.loc[
+        churn_metrics["model"].str.contains("Baseline", case=False)
+    ].iloc[0]
+    model_clv = clv_metrics.loc[
+        clv_metrics["model"].str.contains("XGBoost", case=False)
+    ].iloc[0]
+    base_clv = clv_metrics.loc[
+        clv_metrics["model"].str.contains("Baseline", case=False)
+    ].iloc[0]
+    base_r2_text = "0.000" if abs(float(base_clv["r2"])) < 0.0005 else f"{base_clv['r2']:.3f}"
+    confusion = artifacts["churn_confusion"]
+    predicted_churn = int(
+        confusion.loc[confusion["predicted"] == "Churn", "count"].sum()
+    )
+    actual_churn = int(confusion.loc[confusion["actual"] == "Churn", "count"].sum())
+
+    T.page_header(
+        title="Hasil Model — Prediksi 180 Hari",
+        subtitle="Evaluasi actual vs predicted; model belum layak untuk keputusan.",
+        eyebrow="PROJECT 2 · BI 2026",
+    )
+    T.kpi_cards(
+        [
+            {
+                "label": "ROC-AUC",
+                "value": f"{model_churn['roc_auc']:.3f}",
+                "note": "≈ acak (0,5)",
+                "tone": "danger",
+                "icon": "chart",
+            },
+            {
+                "label": "F1 CHURN",
+                "value": f"{model_churn['f1']:.3f}",
+                "note": f"baseline {base_churn['f1']:.3f}",
+                "tone": "warning",
+                "icon": "trending",
+            },
+            {
+                "label": "CLV R²",
+                "value": f"{model_clv['r2']:.3f}",
+                "note": f"baseline {base_r2_text}",
+                "tone": "danger",
+                "icon": "wallet",
+            },
+            {
+                "label": "WAPE CLV",
+                "value": T.pct(model_clv["wape"]),
+                "note": f"baseline {T.pct(base_clv['wape'])}",
+                "tone": "warning",
+                "icon": "chart",
+            },
+        ]
+    )
+    T.kpi_strip(
+        [
+            {
+                "label": "TRAIN CUTOFF",
+                "value": meta["train_cutoff"],
+                "note": f"n={T.number(meta['n_train'])} · churn {T.pct(meta['train_churn_rate'])}",
+            },
+            {
+                "label": "TEST CUTOFF",
+                "value": meta["test_cutoff"],
+                "note": f"n={T.number(meta['n_test'])} · churn {T.pct(meta['test_churn_rate'])}",
+            },
+            {
+                "label": "HORIZON",
+                "value": f"{meta['horizon_days']} hari",
+                "note": "target churn & revenue",
+            },
+            {
+                "label": "ANTI-LEAKAGE",
+                "value": "Cutoff",
+                "note": "fitur s.d. cutoff; target setelahnya",
+            },
+        ]
+    )
+    T.note(
+        f"Metrik dihitung pada test set time-based: cutoff {meta['test_cutoff']} "
+        f"(n={T.number(meta['n_test'])}; churn {T.pct(meta['test_churn_rate'])}). "
+        "Skor model dihitung sekali pada cutoff tersebut dan tidak berubah mengikuti filter dashboard. "
+        "Cara baca: AKTUAL = transaksi/aturan (mis. monetary, churn recency > 180 hari); "
+        "MODEL = churn_probability, clv_predicted, clv_segment. Ini prediksi cross-sectional satu "
+        "horizon 180 hari, bukan forecast time-series."
+    )
+
+    T.section_header(
+        "Lapis 1 — Distribusi Skor Model",
+        "Sebaran skor model; bukan ukuran akurasi.",
+    )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "Distribusi Probabilitas Churn",
+            "Histogram churn_probability pada test set; garis 0,50 = threshold.",
+            hist_churn(artifacts["churn_scores"]),
+            height=290,
+            key="md_churn_hist",
+        )
+    with right:
+        T.chart_card(
+            "Distribusi CLV Prediksi",
+            "Histogram clv_predicted pada test set.",
+            hist_predicted_clv(artifacts["clv_scatter"]),
+            height=290,
+            key="md_clv_hist",
+        )
+
+    T.section_header(
+        "Churn — Actual vs Predicted",
+        "Perbandingan prediksi dengan kejadian aktual 180 hari setelah cutoff.",
+    )
+    churn_rows = []
+    for _, row in churn_metrics.iterrows():
+        churn_rows.append(
+            [
+                T.strong(str(row["model"])),
+                f"{row['accuracy']:.4f}",
+                f"{row['precision']:.4f}",
+                f"{row['recall']:.4f}",
+                f"{row['f1']:.4f}",
+                f"{row['roc_auc']:.4f}",
+                f"{row['brier']:.4f}",
+            ]
+        )
+    T.table_panel(
+        "Perbandingan Model Churn",
+        "Threshold 0,50; baseline memprediksi semua pelanggan churn.",
+        ["Model", "Accuracy", "Precision", "Recall", "F1", "ROC-AUC", "Brier"],
+        churn_rows,
+        max_height=260,
+        min_width=900,
+        key="md_churn_metrics",
+    )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "ROC Curve",
+            "True Positive Rate vs False Positive Rate; diagonal = acak.",
+            roc_chart(artifacts["churn_roc"]),
+            height=300,
+            key="md_roc",
+            legend=True,
+        )
+    with right:
+        T.chart_card(
+            "Precision-Recall",
+            "Precision vs recall pada berbagai threshold.",
+            pr_chart(artifacts["churn_pr"]),
+            height=300,
+            key="md_pr",
+        )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "Confusion Matrix",
+            "Baris = aktual, kolom = prediksi model; threshold 0,50.",
+            confusion_heatmap(confusion),
+            height=300,
+            key="md_confusion",
+        )
+    with right:
+        T.chart_card(
+            "Kalibrasi Probabilitas",
+            "Rata-rata probabilitas prediksi per bin vs churn aktual.",
+            calibration_chart(artifacts["churn_calibration"]),
+            height=300,
+            key="md_calibration",
+            legend=True,
+        )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "Jumlah Churn: Aktual vs Prediksi",
+            "Aktual, prediksi model (threshold 0,50), dan baseline semua-churn.",
+            churn_count_compare(meta),
+            height=300,
+            key="md_churn_compare",
+        )
+    with right:
+        T.chart_card(
+            "Asosiasi Fitur dengan Churn 180 Hari ke Depan",
+            "Korelasi Pearson fitur numerik pada test set; nilai mendekati 0 berarti sinyal lemah.",
+            feature_assoc_bar(artifacts["churn_feature_assoc"]),
+            height=300,
+            key="md_feature_assoc",
+        )
+    churn_sample_rows = []
+    for _, row in artifacts["sample_compare"].iterrows():
+        actual_status = (
+            T.chip("Churn", "danger")
+            if int(row["churn_future"]) == 1
+            else T.chip("Aktif", "success")
+        )
+        predicted_status = (
+            T.chip("Churn", "danger")
+            if int(row["predicted_churn"]) == 1
+            else T.chip("Aktif", "success")
+        )
+        churn_sample_rows.append(
+            [
+                T.avatar_cell(str(row["customer_id"])),
+                actual_status,
+                T.strong(f"{row['churn_probability']:.2f}"),
+                predicted_status,
+            ]
+        )
+    T.table_panel(
+        "Contoh 10 Pelanggan: Churn Aktual vs Prediksi",
+        "Sampel acak (seed 42) dari test set; prediksi churn memakai threshold 0,50.",
+        ["Pelanggan", "Churn Aktual", "Prob. Churn (model)", "Churn Prediksi"],
+        churn_sample_rows,
+        max_height=420,
+        min_width=720,
+        key="md_churn_sample",
+        page_size=10,
+    )
+    T.note(
+        f"Prediksi churn {T.number(predicted_churn)} vs aktual {T.number(actual_churn)}. "
+        f"F1 {model_churn['f1']:.3f} berada di bawah baseline semua-churn "
+        f"({base_churn['f1']:.3f}); ROC-AUC {model_churn['roc_auc']:.3f} mendekati 0,5; "
+        f"Brier {model_churn['brier']:.4f} vs baseline {base_churn['brier']:.4f}. "
+        "Model belum memberi daya pisah yang berguna untuk targeting."
+    )
+
+    T.section_header(
+        "CLV — Actual vs Predicted",
+        "Perbandingan revenue 180 hari aktual dengan prediksi CLV pada test set.",
+    )
+    clv_rows = []
+    for _, row in clv_metrics.iterrows():
+        r2_value = 0.0 if abs(float(row["r2"])) < 0.00005 else row["r2"]
+        clv_rows.append(
+            [
+                T.strong(str(row["model"])),
+                f"${row['mae']:,.2f}",
+                f"${row['rmse']:,.2f}",
+                f"{row['wape'] * 100:.1f}%",
+                f"{r2_value:.4f}",
+            ]
+        )
+    T.table_panel(
+        "Perbandingan Model CLV",
+        "Baseline memakai rata-rata revenue train; metrik dihitung pada test set.",
+        ["Model", "MAE", "RMSE", "WAPE", "R²"],
+        clv_rows,
+        max_height=260,
+        min_width=760,
+        key="md_clv_metrics",
+    )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "Actual vs Predicted per Decile",
+            "Rata-rata revenue aktual vs prediksi untuk tiap decile skor CLV.",
+            clv_decile_chart(artifacts["clv_decile"]),
+            height=320,
+            key="md_decile",
+            legend=True,
+        )
+    with right:
+        T.chart_card(
+            "Scatter Actual vs Predicted",
+            "Sumbu x dipotong pada persentil 99; 82,2% actual bernilai 0; garis = prediksi sempurna.",
+            clv_scatter_chart(artifacts["clv_scatter"]),
+            height=320,
+            key="md_scatter",
+            legend=True,
+        )
+    left, right = st.columns(2)
+    with left:
+        T.chart_card(
+            "Total CLV: Aktual vs Prediksi",
+            "Total revenue 180 hari: aktual, prediksi model, dan baseline mean.",
+            clv_total_compare(meta),
+            height=300,
+            key="md_total_clv",
+        )
+    with right:
+        T.chart_card(
+            "Distribusi Error CLV",
+            "Error = actual - prediksi; mayoritas error positif karena model under-predict.",
+            residual_hist(artifacts["clv_scatter"]),
+            height=300,
+            key="md_residual",
+        )
+    T.note(
+        f"Total actual 180 hari ${meta['clv_actual_total']:,.0f} vs prediksi "
+        f"${meta['clv_predicted_total']:,.0f} (baseline mean ${meta['clv_baseline_total']:,.0f}). "
+        f"Rata-rata actual {T.money(meta['clv_actual_mean'])} vs prediksi "
+        f"{T.money(meta['clv_predicted_mean'])}; {T.pct(meta['clv_actual_zero_share'])} "
+        "pelanggan aktual tidak berbelanja pada horizon. MAE/WAPE lebih baik dari baseline, tetapi "
+        "RMSE/R² lebih buruk; rata-rata aktual per decile tidak monoton dan model under-predict "
+        "pelanggan bernilai tinggi."
+    )
+
+    sample_rows = []
+    for _, row in artifacts["sample_compare"].iterrows():
+        error = float(row["error"])
+        error_text = f"{'+' if error >= 0 else '-'}{T.money(abs(error))}"
+        sample_rows.append(
+            [
+                T.avatar_cell(str(row["customer_id"])),
+                T.strong(T.money(row["future_revenue"])),
+                T.strong(T.money(row["clv_predicted"])),
+                error_text,
+            ]
+        )
+    T.table_panel(
+        "Contoh 10 Pelanggan: CLV Aktual vs Prediksi",
+        "Sampel acak (seed 42) dari test set; error = actual - prediksi.",
+        ["Pelanggan", "Actual 180 Hari", "Prediksi CLV", "Error"],
+        sample_rows,
+        max_height=420,
+        min_width=720,
+        key="md_sample",
+        page_size=10,
+    )
+
+    T.section_header(
+        "Kesimpulan & keputusan",
+        "Model bukan alat targeting yang layak pada dataset ini.",
+    )
+    left, right = st.columns(2)
+    with left:
+        T.risk_card(
+            "Model belum layak",
+            f"AUC {model_churn['roc_auc']:.3f}",
+            "≈ acak",
+            f"F1 {model_churn['f1']:.3f} < baseline {base_churn['f1']:.3f}",
+        )
+    with right:
+        T.lime_card(
+            "Keputusan",
+            "RFM + CLV historis",
+            "Gunakan monetary dan segmen RFM; skor model hanya benchmark.",
+        )
+    T.note(
+        "Limitasi: dataset simulasi tidak memiliki sinyal prediktif yang cukup; hasil model tidak "
+        "dipakai untuk keputusan. Rekomendasi: gunakan RFM/CLV historis, dan evaluasi ulang model "
+        "jika tersedia data transaksi nyata yang lebih kaya."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1310,6 +1978,28 @@ def main() -> None:
 
     T.app_bar()
 
+    if page == "Model":
+        try:
+            artifacts = D.load_model_artifacts()
+        except FileNotFoundError:
+            T.page_header(
+                title="Evaluasi model",
+                subtitle="Artefak evaluasi model belum tersedia.",
+                eyebrow="PROJECT 2 · BI 2026",
+            )
+            st.warning(
+                "Artefak evaluasi model belum tersedia. Jalankan "
+                "`analysis/02_model_evaluation.py` terlebih dahulu."
+            )
+            return
+        render_model(artifacts)
+        T.note(
+            "Sumber: ecommerce_dataset_10000.csv (data simulasi). Metrik dihitung pada test set "
+            "time-based; model tidak dipakai untuk targeting. Detail ada di "
+            "outputs/model/model_evaluation.md."
+        )
+        return
+
     selected_segment = st.session_state.get("segment_filter", "Semua")
     date_range = st.session_state.get("filter_date", (min_date, max_date))
     selected_countries = st.session_state.get("filter_countries", [])
@@ -1360,8 +2050,8 @@ def main() -> None:
         subtitle = "Konsentrasi CLV dan pelanggan bernilai tinggi."
         kpis = [
             {"label": "AVG HISTORIS", "value": T.money(m["avg_clv"]), "note": "monetary aktual", "icon": "wallet"},
-            {"label": "AVG PREDIKSI", "value": T.money(m["avg_pred"]), "note": "benchmark model", "icon": "chart"},
-            {"label": "HIGH CLV", "value": T.number(m["high_count"]), "note": f"{T.pct(m['high_count'] / m['total'])} dari pelanggan", "tone": "success", "icon": "star"},
+            {"label": "MEDIAN HISTORIS", "value": T.money(m["median_clv"]), "note": "median monetary", "icon": "chart"},
+            {"label": "HIGH CLV HISTORIS", "value": T.number(m["high_count"]), "note": f"{T.pct(m['high_count'] / m['total'])} dari pelanggan", "tone": "success", "icon": "star"},
             {"label": "CHAMPIONS CLV", "value": T.money(m["champions_avg"]), "note": f"Lost {T.money(m['lost_avg'])}", "icon": "target"},
         ]
     else:
@@ -1395,9 +2085,9 @@ def main() -> None:
 
     T.note(
         "Sumber: ecommerce_dataset_10000.csv (data simulasi). Order valid mengecualikan status "
-        "Cancelled dan Returned. Data per 24 Agustus 2025. Label churn = recency > 180 hari; "
-        "churn_probability dan clv_predicted hanya benchmark karena model tidak lebih baik dari "
-        "baseline. Gunakan monetary (CLV historis) sebagai acuan keputusan."
+        "Cancelled dan Returned. Data per 24 Agustus 2025. Label churn = recency > 180 hari. "
+        "Halaman analitik memakai data aktual, RFM, dan CLV historis. Skor model (churn_probability "
+        "dan clv_predicted) hanya ditampilkan dan dievaluasi di halaman Evaluasi Model."
     )
 
 
