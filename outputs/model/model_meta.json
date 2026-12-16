@@ -24,9 +24,11 @@
   "active_score_auc": 0.48506179241206465,
   "churn_actual_total": 2639,
   "churn_predicted_total": 2518,
+  "churn_logreg_predicted_total": 1765,
   "churn_baseline_predicted_total": 3209,
   "clv_actual_total": 477164.0,
   "clv_predicted_total": 262635.524554,
+  "clv_linear_total": 258129.87513438964,
   "clv_baseline_total": 476626.4073275862,
-  "source": "analysis/01_eda_preprocessing.ipynb"
+  "source": "analysis/01_eda_preprocessing.ipynb + analysis/02_model_evaluation.py"
 }

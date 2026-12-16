@@ -65,7 +65,17 @@ def load_model_artifacts():
         "meta": json.loads((MODEL_DIR / "model_meta.json").read_text(encoding="utf-8")),
         "churn_metrics": pd.read_csv(MODEL_DIR / "churn_metrics.csv"),
         "churn_roc": pd.read_csv(MODEL_DIR / "churn_roc.csv"),
+        "churn_roc_logreg": (
+            pd.read_csv(MODEL_DIR / "churn_roc_logreg.csv")
+            if (MODEL_DIR / "churn_roc_logreg.csv").exists()
+            else None
+        ),
         "churn_pr": pd.read_csv(MODEL_DIR / "churn_pr.csv"),
+        "churn_pr_logreg": (
+            pd.read_csv(MODEL_DIR / "churn_pr_logreg.csv")
+            if (MODEL_DIR / "churn_pr_logreg.csv").exists()
+            else None
+        ),
         "churn_confusion": pd.read_csv(MODEL_DIR / "churn_confusion.csv"),
         "churn_calibration": pd.read_csv(MODEL_DIR / "churn_calibration.csv"),
         "churn_feature_assoc": pd.read_csv(MODEL_DIR / "churn_feature_assoc.csv"),

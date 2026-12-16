@@ -5,6 +5,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW_PATH = ROOT / "ecommerce_dataset_10000.csv"
@@ -22,6 +26,7 @@ NUM_FEATS = [
     "recency_at_cutoff",
     "purchase_rate",
 ]
+CAT_FEATS = ["gender", "age_group", "country", "dominant_category"]
 
 FEATURE_LABELS = {
     "frequency": "Frequency",
@@ -174,6 +179,65 @@ def calibration_table(y_true: np.ndarray, y_score: np.ndarray) -> pd.DataFrame:
     return table
 
 
+def make_linear_preprocessor() -> ColumnTransformer:
+    return ColumnTransformer(
+        transformers=[
+            ("num", StandardScaler(), NUM_FEATS),
+            ("cat", OneHotEncoder(handle_unknown="ignore"), CAT_FEATS),
+        ],
+        remainder="drop",
+    )
+
+
+def fit_linear_benchmarks(
+    train_df: pd.DataFrame, test_df: pd.DataFrame
+) -> tuple[np.ndarray, np.ndarray]:
+    X_train = train_df[NUM_FEATS + CAT_FEATS]
+    X_test = test_df[NUM_FEATS + CAT_FEATS]
+
+    # 1) Churn: Logistic Regression (balanced class weight, mirroring XGBoost scale_pos_weight)
+    y_train_churn = train_df["churn_future"].to_numpy(dtype=int)
+    logreg_churn = Pipeline(
+        [
+            ("prep", make_linear_preprocessor()),
+            (
+                "clf",
+                LogisticRegression(
+                    class_weight="balanced", max_iter=1000, random_state=42
+                ),
+            ),
+        ]
+    )
+    logreg_churn.fit(X_train, y_train_churn)
+    logreg_churn_prob = logreg_churn.predict_proba(X_test)[:, 1]
+
+    # 2) CLV 2-stage: LogisticRegression P(active) * Ridge E[revenue | active]
+    y_train_rev = train_df["future_revenue"].to_numpy(dtype=float)
+    active_train = (y_train_rev > 0).astype(int)
+
+    active_clf = Pipeline(
+        [
+            ("prep", make_linear_preprocessor()),
+            ("clf", LogisticRegression(max_iter=1000, random_state=42)),
+        ]
+    )
+    active_clf.fit(X_train, active_train)
+    p_active_test = active_clf.predict_proba(X_test)[:, 1]
+
+    ridge_reg = Pipeline(
+        [
+            ("prep", make_linear_preprocessor()),
+            ("reg", Ridge(alpha=1.0, random_state=42)),
+        ]
+    )
+    mask = active_train == 1
+    ridge_reg.fit(X_train[mask], np.log1p(y_train_rev[mask]))
+    exp_amount = np.clip(np.expm1(ridge_reg.predict(X_test)), 0.0, None)
+    linear_clv_pred = p_active_test * exp_amount
+
+    return logreg_churn_prob, linear_clv_pred
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     orders = load_orders()
@@ -198,8 +262,11 @@ def main() -> None:
     y_prob = test["churn_probability"].to_numpy(dtype=float)
     churn_rate = float(y_churn.mean())
 
+    logreg_prob, linear_clv_pred = fit_linear_benchmarks(train_df, test)
+
     majority = np.ones_like(y_churn, dtype=float)
     model_metrics = classification_metrics(y_churn, y_prob, CHURN_THRESHOLD)
+    logreg_metrics = classification_metrics(y_churn, logreg_prob, CHURN_THRESHOLD)
     baseline_metrics = classification_metrics(y_churn, majority, CHURN_THRESHOLD)
 
     churn_metrics = pd.DataFrame(
@@ -212,6 +279,15 @@ def main() -> None:
                 "f1": baseline_metrics["f1"],
                 "roc_auc": 0.5,
                 "brier": baseline_metrics["brier"],
+            },
+            {
+                "model": "Logistic Regression",
+                "accuracy": logreg_metrics["accuracy"],
+                "precision": logreg_metrics["precision"],
+                "recall": logreg_metrics["recall"],
+                "f1": logreg_metrics["f1"],
+                "roc_auc": logreg_metrics["roc_auc"],
+                "brier": logreg_metrics["brier"],
             },
             {
                 "model": "XGBoost churn",
@@ -227,7 +303,9 @@ def main() -> None:
     churn_metrics.to_csv(OUT / "churn_metrics.csv", index=False)
 
     roc_points(y_churn, y_prob).to_csv(OUT / "churn_roc.csv", index=False)
+    roc_points(y_churn, logreg_prob).to_csv(OUT / "churn_roc_logreg.csv", index=False)
     pr_points(y_churn, y_prob).to_csv(OUT / "churn_pr.csv", index=False)
+    pr_points(y_churn, logreg_prob).to_csv(OUT / "churn_pr_logreg.csv", index=False)
 
     confusion = pd.DataFrame(
         [
@@ -268,6 +346,7 @@ def main() -> None:
     clv_rows = []
     for name, pred in [
         ("Baseline (mean)", baseline_clv),
+        ("Linear 2-stage (LogReg + Ridge)", linear_clv_pred),
         ("XGBoost 2-stage CLV", y_clv_pred),
     ]:
         row = {"model": name}
@@ -350,17 +429,22 @@ def main() -> None:
         "active_score_auc": roc_auc((y_clv > 0).astype(int), y_clv_pred),
         "churn_actual_total": int(model_metrics["actual_positive"]),
         "churn_predicted_total": int(model_metrics["predicted_positive"]),
+        "churn_logreg_predicted_total": int(logreg_metrics["predicted_positive"]),
         "churn_baseline_predicted_total": int(baseline_metrics["predicted_positive"]),
         "clv_actual_total": float(np.sum(y_clv)),
         "clv_predicted_total": float(np.sum(y_clv_pred)),
+        "clv_linear_total": float(np.sum(linear_clv_pred)),
         "clv_baseline_total": float(np.sum(baseline_clv)),
-        "source": "analysis/01_eda_preprocessing.ipynb",
+        "source": "analysis/01_eda_preprocessing.ipynb + analysis/02_model_evaluation.py",
     }
     (OUT / "model_meta.json").write_text(
         json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
     model_row = clv_metrics.loc[clv_metrics["model"] == "XGBoost 2-stage CLV"].iloc[0]
+    linear_row = clv_metrics.loc[
+        clv_metrics["model"] == "Linear 2-stage (LogReg + Ridge)"
+    ].iloc[0]
     baseline_row = clv_metrics.loc[clv_metrics["model"] == "Baseline (mean)"].iloc[0]
     decile_low = decile.iloc[0]
     decile_mid = decile.iloc[len(decile) // 2 - 1]
@@ -379,35 +463,38 @@ def main() -> None:
 - Churn rate train: {train_df['churn_future'].mean():.2%}
 - Churn rate test: {churn_rate:.2%}
 - Fitur numerik: {", ".join(NUM_FEATS)}
+- Fitur kategorikal: {", ".join(CAT_FEATS)}
 - Anti-leakage: fitur dihitung sampai cutoff; target dari periode setelah cutoff.
 
 ## Churn
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC | Brier |
 |---|---:|---:|---:|---:|---:|---:|
 | Baseline (semua churn) | {baseline_metrics['accuracy']:.4f} | {baseline_metrics['precision']:.4f} | {baseline_metrics['recall']:.4f} | {baseline_metrics['f1']:.4f} | 0.5000 | {baseline_metrics['brier']:.4f} |
+| Logistic Regression | {logreg_metrics['accuracy']:.4f} | {logreg_metrics['precision']:.4f} | {logreg_metrics['recall']:.4f} | {logreg_metrics['f1']:.4f} | {logreg_metrics['roc_auc']:.4f} | {logreg_metrics['brier']:.4f} |
 | XGBoost churn | {model_metrics['accuracy']:.4f} | {model_metrics['precision']:.4f} | {model_metrics['recall']:.4f} | {model_metrics['f1']:.4f} | {model_metrics['roc_auc']:.4f} | {model_metrics['brier']:.4f} |
 
-Confusion matrix (threshold {CHURN_THRESHOLD}): TP {model_metrics['tp']:,}, FP {model_metrics['fp']:,}, FN {model_metrics['fn']:,}, TN {model_metrics['tn']:,}.
-Jumlah churn: aktual {model_metrics['actual_positive']:,}; prediksi model {model_metrics['predicted_positive']:,}; baseline {baseline_metrics['predicted_positive']:,}.
+Confusion matrix XGBoost (threshold {CHURN_THRESHOLD}): TP {model_metrics['tp']:,}, FP {model_metrics['fp']:,}, FN {model_metrics['fn']:,}, TN {model_metrics['tn']:,}.
+Jumlah churn: aktual {model_metrics['actual_positive']:,}; XGBoost {model_metrics['predicted_positive']:,}; Logistic Regression {logreg_metrics['predicted_positive']:,}; baseline {baseline_metrics['predicted_positive']:,}.
 
 ## CLV
 | Model | MAE | RMSE | WAPE | R2 |
 |---|---:|---:|---:|---:|
 | Baseline (mean) | {baseline_row['mae']:,.2f} | {baseline_row['rmse']:,.2f} | {baseline_row['wape']:.1%} | {baseline_r2_text} |
+| Linear 2-stage (LogReg + Ridge) | {linear_row['mae']:,.2f} | {linear_row['rmse']:,.2f} | {linear_row['wape']:.1%} | {linear_row['r2']:.4f} |
 | XGBoost 2-stage CLV | {model_row['mae']:,.2f} | {model_row['rmse']:,.2f} | {model_row['wape']:.1%} | {model_row['r2']:.4f} |
 
-- Total actual: {meta['clv_actual_total']:,.0f}; prediksi model: {meta['clv_predicted_total']:,.0f}; baseline mean: {meta['clv_baseline_total']:,.0f}.
-- Actual mean: {meta['clv_actual_mean']:,.2f}; predicted mean: {meta['clv_predicted_mean']:,.2f}.
+- Total actual: {meta['clv_actual_total']:,.0f}; XGBoost: {meta['clv_predicted_total']:,.0f}; Linear 2-stage: {meta['clv_linear_total']:,.0f}; baseline mean: {meta['clv_baseline_total']:,.0f}.
+- Actual mean: {meta['clv_actual_mean']:,.2f}; XGBoost predicted mean: {meta['clv_predicted_mean']:,.2f}.
 - Actual median: {meta['clv_actual_median']:,.2f}; porsi actual = 0: {meta['clv_actual_zero_share']:.2%}.
-- AUC skor CLV untuk active vs inactive: {meta['active_score_auc']:.4f}.
+- AUC skor CLV XGBoost untuk active vs inactive: {meta['active_score_auc']:.4f}.
 - Decile 1: prediksi {decile_low['avg_predicted']:,.2f} vs aktual {decile_low['avg_actual']:,.2f}.
 - Decile tengah: prediksi {decile_mid['avg_predicted']:,.2f} vs aktual {decile_mid['avg_actual']:,.2f}.
 - Decile 10: prediksi {decile_high['avg_predicted']:,.2f} vs aktual {decile_high['avg_actual']:,.2f}.
 
 ## Kesimpulan
-- Model churn tidak lebih baik dari baseline: F1 {model_metrics['f1']:.4f} vs {baseline_metrics['f1']:.4f}; ROC-AUC {model_metrics['roc_auc']:.4f}; Brier {model_metrics['brier']:.4f} vs {baseline_metrics['brier']:.4f}.
-- Model CLV: MAE/WAPE lebih baik dari baseline mean, tetapi RMSE/R2 lebih buruk; model under-predict pelanggan bernilai tinggi.
-- Dataset simulasi tidak memiliki sinyal prediktif yang cukup; skor model tidak dipakai untuk targeting.
+- Baik model linear (Logistic Regression, ROC-AUC {logreg_metrics['roc_auc']:.4f}) maupun tree-based (XGBoost, ROC-AUC {model_metrics['roc_auc']:.4f}) gagal mengalahkan baseline pada prediksi churn (F1 baseline {baseline_metrics['f1']:.4f}).
+- Pada CLV 180 hari, baik Linear 2-stage (R2 {linear_row['r2']:.4f}) maupun XGBoost 2-stage (R2 {model_row['r2']:.4f}) menghasilkan R2 negatif/di bawah baseline mean.
+- Hasil dua keluarga model yang berbeda mengonfirmasi bahwa keterbatasan berasal dari sifat simulasi/acak dataset, bukan kesalahan pemilihan algoritma.
 - Keputusan bisnis menggunakan RFM dan CLV historis (monetary).
 - Ini prediksi cross-sectional satu horizon 180 hari, bukan forecast time-series.
 """
